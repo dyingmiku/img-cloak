@@ -1,5 +1,5 @@
 /* ============================================================================
- * APNG 伪装与去伪装工具 v1.5.2 - 前端交互与工作流控制器
+ * APNG 伪装与去伪装工具 v1.5.3 - 前端交互与工作流控制器
  * 特点：
  *   - 传统 IIFE 封装（无 ES module，file:// 双击零报错）
  *   - Blob Web Worker（单文件版与 https 版自动启用）+ 失败平滑降级为主线程异步分片
@@ -117,7 +117,71 @@
   }
 
   /**
-   * 1:1 复刻 Python ImagePreprocessor.align_cover_to_hidden 的 4 种对齐策略（以里图尺寸为基准）。
+   * 采样表图四条外边缘像素（外圈 1~2px），根据透明 / 近白 / 近黑占比自动选择最佳居中底色，
+   * 与 Python ImagePreprocessor.detect_auto_resize_mode 保持 1:1 一致。
+   */
+  function detectAutoResizeMode(coverDecoded) {
+    const w = coverDecoded.width;
+    const h = coverDecoded.height;
+    const data = coverDecoded.data;
+    if (!w || !h || !data) {
+      return "transparent_center";
+    }
+
+    const ring = w >= 4 && h >= 4 ? 2 : 1;
+    let total = 0;
+    let transparentCount = 0;
+    let whiteCount = 0;
+    let blackCount = 0;
+
+    for (let y = 0; y < h; y++) {
+      const isYEdge = y < ring || y >= h - ring;
+      for (let x = 0; x < w; x++) {
+        if (!isYEdge && x >= ring && x < w - ring) {
+          continue;
+        }
+        const idx = (y * w + x) * 4;
+        const a = data[idx + 3];
+        total++;
+        if (a < 200) {
+          transparentCount++;
+          continue;
+        }
+        const r = data[idx];
+        const g = data[idx + 1];
+        const b = data[idx + 2];
+        const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+        const cmax = r > g ? (r > b ? r : b) : g > b ? g : b;
+        const cmin = r < g ? (r < b ? r : b) : g < b ? g : b;
+        const spread = cmax - cmin;
+        if (lum >= 235 && cmin >= 220 && spread <= 35) {
+          whiteCount++;
+        } else if (lum <= 28 && cmax <= 40 && spread <= 35) {
+          blackCount++;
+        }
+      }
+    }
+
+    if (total === 0) return "transparent_center";
+    const tRatio = transparentCount / total;
+    const wRatio = whiteCount / total;
+    const bRatio = blackCount / total;
+
+    if (tRatio >= 0.25 && tRatio >= wRatio && tRatio >= bRatio) {
+      return "transparent_center";
+    }
+    if (wRatio >= 0.4 || bRatio >= 0.4) {
+      return wRatio >= bRatio ? "white_center" : "black_center";
+    }
+    return "transparent_center";
+  }
+
+  NS.ResizeHelper = {
+    detectAutoResizeMode: detectAutoResizeMode,
+  };
+
+  /**
+   * 1:1 复刻 Python ImagePreprocessor.align_cover_to_hidden 的对齐策略（含自动边缘底色匹配，以里图尺寸为基准）。
    * 尺寸完全一致时直接返回原无损 RGBA 拷贝；尺寸不一致时使用高质量平滑缩放 Canvas。
    */
   function alignCoverRgbaToTarget(coverDecoded, targetW, targetH, resizeMode) {
@@ -126,6 +190,9 @@
     if (cw === targetW && ch === targetH) {
       return new Uint8Array(coverDecoded.data);
     }
+
+    const effectiveMode =
+      resizeMode === "auto" ? detectAutoResizeMode(coverDecoded) : resizeMode;
 
     // 先将无损 cover RGBA 绘入源 Canvas
     const srcCanvas = document.createElement("canvas");
@@ -146,17 +213,17 @@
     dstCtx.imageSmoothingEnabled = true;
     dstCtx.imageSmoothingQuality = "high";
 
-    if (resizeMode === "white_center") {
+    if (effectiveMode === "white_center") {
       dstCtx.fillStyle = "#FFFFFF";
       dstCtx.fillRect(0, 0, targetW, targetH);
-    } else if (resizeMode === "black_center") {
+    } else if (effectiveMode === "black_center") {
       dstCtx.fillStyle = "#000000";
       dstCtx.fillRect(0, 0, targetW, targetH);
     } else {
       dstCtx.clearRect(0, 0, targetW, targetH);
     }
 
-    if (resizeMode === "stretch_fill") {
+    if (effectiveMode === "stretch_fill") {
       dstCtx.drawImage(srcCanvas, 0, 0, targetW, targetH);
     } else {
       const scale = Math.min(targetW / cw, targetH / ch);
@@ -1078,6 +1145,36 @@
       false
     );
 
+    // 1.5 问号提示气泡点击/触摸切换（兼容桌面悬停与移动端点击）
+    const allHelpTips = Array.from(document.querySelectorAll(".help-tip"));
+    function closeAllHelpTips(exceptTip) {
+      for (let i = 0; i < allHelpTips.length; i++) {
+        if (allHelpTips[i] !== exceptTip) {
+          allHelpTips[i].classList.remove("is-open");
+        }
+      }
+    }
+    for (let i = 0; i < allHelpTips.length; i++) {
+      (function (tipEl) {
+        const btn = tipEl.querySelector(".help-badge");
+        if (!btn) return;
+        btn.addEventListener("click", function (ev) {
+          ev.stopPropagation();
+          const willOpen = !tipEl.classList.contains("is-open");
+          closeAllHelpTips(tipEl);
+          tipEl.classList.toggle("is-open", willOpen);
+        });
+      })(allHelpTips[i]);
+    }
+    document.addEventListener("click", function () {
+      closeAllHelpTips(null);
+    });
+    document.addEventListener("keydown", function (ev) {
+      if (ev.key === "Escape") {
+        closeAllHelpTips(null);
+      }
+    });
+
     const taskRunner = createCoreTaskRunner();
 
     // 环境提示与 File System Access API 能力降级提示
@@ -1120,9 +1217,11 @@
     const importHiddenFolderBtn = document.getElementById("importHiddenFolderBtn");
     const resizeModeSelect = document.getElementById("resizeModeSelect");
     const coverHintCheck = document.getElementById("coverHintCheck");
+    const coverHintBody = document.getElementById("coverHintBody");
     const coverHintPosSelect = document.getElementById("coverHintPosSelect");
     const coverHintFontSizeInput = document.getElementById("coverHintFontSizeInput");
     const coverHintTextInput = document.getElementById("coverHintTextInput");
+    const protectionSummaryEl = document.getElementById("protectionSummary");
     const noiseLevelSelect = document.getElementById("noiseLevelSelect");
     const phashPerturbCheck = document.getElementById("phashPerturbCheck");
     const hashPerturbCheck = document.getElementById("hashPerturbCheck");
@@ -1136,21 +1235,53 @@
       chooseBatchExportDirBtn.disabled = true;
       clearBatchExportDirBtn.disabled = true;
       batchExportDirDisplay.placeholder =
-        "当前环境不支持直接写入目录，批量处理将自动打包 .zip 下载";
+        "当前环境不支持直接写入目录，批量将自动打包 .zip 下载";
     }
 
     function syncCoverHintControls() {
-      const hintActive = Boolean(coverHintCheck.checked && !cloakState.isBusy);
+      const checked = Boolean(coverHintCheck.checked);
+      const hintActive = Boolean(checked && !cloakState.isBusy);
+      if (coverHintBody) {
+        coverHintBody.classList.toggle("is-collapsed", !checked);
+      }
       coverHintPosSelect.disabled = !hintActive;
       coverHintFontSizeInput.disabled = !hintActive;
       coverHintTextInput.disabled = !hintActive;
+    }
+
+    const NOISE_LABEL_MAP = {
+      off: "关闭",
+      light: "轻度",
+      medium: "中度",
+      strong: "重度",
+    };
+
+    function updateProtectionSummary() {
+      if (!protectionSummaryEl) return;
+      const parts = [];
+      const noiseVal = noiseLevelSelect.value;
+      if (noiseVal && noiseVal !== "off") {
+        parts.push("噪点：" + (NOISE_LABEL_MAP[noiseVal] || noiseVal));
+      }
+      if (phashPerturbCheck.checked) {
+        parts.push("pHash");
+      }
+      if (hashPerturbCheck.checked) {
+        parts.push("随机哈希");
+      }
+      protectionSummaryEl.textContent =
+        parts.length > 0 ? parts.join(" · ") : "已全部关闭";
     }
 
     coverHintCheck.addEventListener("change", syncCoverHintControls);
     coverHintFontSizeInput.addEventListener("change", function () {
       coverHintFontSizeInput.value = String(clampCoverHintFontSize(coverHintFontSizeInput.value));
     });
+    noiseLevelSelect.addEventListener("change", updateProtectionSummary);
+    phashPerturbCheck.addEventListener("change", updateProtectionSummary);
+    hashPerturbCheck.addEventListener("change", updateProtectionSummary);
     syncCoverHintControls();
+    updateProtectionSummary();
 
     function setCloakStatus(text, level) {
       cloakStatusBar.textContent = text;

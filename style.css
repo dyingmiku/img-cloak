@@ -1,5 +1,5 @@
 /* ============================================================================
- * APNG 伪装与去伪装工具 v1.5.2 - 样式表 (1:1 复刻 PyQt6 桌面版视觉与响应式适配)
+ * APNG 伪装与去伪装工具 v1.5.3 - 样式表 (视觉层级优化 + 气泡提示 + 折叠卡片)
  * ============================================================================ */
 
 :root {
@@ -89,6 +89,13 @@ body {
   border: 1px solid var(--accent-blue-border);
 }
 
+.top-bar-right {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
 .env-hint {
   font-size: 12px;
   color: var(--text-muted);
@@ -100,6 +107,31 @@ body {
   padding: 3px 10px;
   border-radius: 6px;
   border: 1px solid #FDE68A;
+}
+
+.github-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #FFFFFF;
+  background-color: #0F172A;
+  border: 1px solid #0F172A;
+  text-decoration: none;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.github-link:hover {
+  background-color: #334155;
+  border-color: #334155;
+  color: #FFFFFF;
+}
+
+.github-icon {
+  flex-shrink: 0;
 }
 
 /* 主双栏布局：左伪装 / 右去伪装 */
@@ -160,15 +192,90 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  min-height: 24px;
+  min-height: 26px;
+}
+
+.section-title-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
 }
 
 .section-label {
   font-size: 12px;
   font-weight: 600;
   color: var(--text-muted);
-  white-space: normal;
+  white-space: nowrap;
   line-height: 1.35;
+}
+
+/* 问号提示气泡（支持鼠标悬停、键盘聚焦及移动端点击切换） */
+.help-tip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.help-badge {
+  width: 17px;
+  height: 17px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid #CBD5E1;
+  background-color: #F1F5F9;
+  color: #475569;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.help-badge:hover,
+.help-tip.is-open .help-badge {
+  background-color: var(--accent-blue-bg);
+  border-color: var(--primary);
+  color: var(--primary-hover);
+}
+
+.help-popover {
+  position: absolute;
+  left: 0;
+  top: calc(100% + 6px);
+  z-index: 40;
+  width: max-content;
+  max-width: 260px;
+  padding: 7px 10px;
+  border-radius: 7px;
+  background-color: #0F172A;
+  color: #F8FAFC;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.45;
+  white-space: normal;
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.22);
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-2px);
+  transition: opacity 0.14s ease, transform 0.14s ease, visibility 0.14s ease;
+  pointer-events: none;
+}
+
+.help-tip-right .help-popover {
+  left: auto;
+  right: 0;
+}
+
+.help-tip:hover .help-popover,
+.help-tip:focus-within .help-popover,
+.help-tip.is-open .help-popover {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
 }
 
 /* 图像输入/输出框 */
@@ -286,7 +393,7 @@ body {
   display: inline-block;
 }
 
-/* 控制卡片 */
+/* 控制卡片与内部浅色分组子卡片 */
 .control-card {
   background-color: var(--bg-surface);
   border: 1px solid var(--border-panel);
@@ -295,6 +402,109 @@ body {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.sub-card {
+  background-color: #FFFFFF;
+  border: 1px solid #E2E8F0;
+  border-radius: 7px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sub-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sub-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding-top: 6px;
+  border-top: 1px dashed #E2E8F0;
+}
+
+.sub-card-body.is-collapsed {
+  display: none;
+}
+
+/* 可折叠的里图防检测保护面板 */
+.collapse-card {
+  padding: 0;
+  gap: 0;
+}
+
+.collapse-summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  cursor: pointer;
+  user-select: none;
+  border-radius: 7px;
+  transition: background-color 0.15s ease;
+}
+
+.collapse-summary::-webkit-details-marker {
+  display: none;
+}
+
+.collapse-summary:hover {
+  background-color: #F8FAFC;
+}
+
+.collapse-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-main);
+  white-space: nowrap;
+}
+
+.collapse-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.collapse-summary-badge {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--primary-hover);
+  background-color: var(--accent-blue-bg);
+  border: 1px solid var(--accent-blue-border);
+  border-radius: 999px;
+  padding: 1px 8px;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.collapse-chevron {
+  font-size: 12px;
+  color: var(--text-muted);
+  transition: transform 0.16s ease;
+  display: inline-block;
+}
+
+.collapse-card[open] .collapse-chevron {
+  transform: rotate(90deg);
+}
+
+.collapse-body {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 8px 10px 10px;
+  border-top: 1px dashed #E2E8F0;
 }
 
 .control-row {

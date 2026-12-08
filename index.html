@@ -3,17 +3,31 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>APNG 伪装与去伪装工具 v1.5.2</title>
-  <link rel="stylesheet" href="style.css" />
+  <title>APNG 伪装与去伪装工具 v1.5.3</title>
+  <link rel="stylesheet" href="style.css?v=1.5.3" />
 </head>
 <body>
   <div class="app-shell">
     <header class="top-bar">
       <h1 class="app-title">
         APNG 伪装与去伪装工具
-        <span class="version-pill">v1.5.2 纯前端离线版</span>
+        <span class="version-pill">v1.5.3 纯前端离线版</span>
       </h1>
-      <div id="envHint" class="env-hint">全部图像均在浏览器本地处理</div>
+      <div class="top-bar-right">
+        <div id="envHint" class="env-hint">全部图像均在浏览器本地处理</div>
+        <a
+          class="github-link"
+          href="https://github.com/dyingmiku/img-cloak"
+          target="_blank"
+          rel="noopener noreferrer"
+          title="访问 GitHub 开源仓库"
+        >
+          <svg class="github-icon" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" fill="currentColor">
+            <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8Z" />
+          </svg>
+          <span>GitHub 开源仓库</span>
+        </a>
+      </div>
     </header>
 
     <main class="main-grid">
@@ -28,7 +42,13 @@
           <div class="workspace-col">
             <div class="box-block">
               <div class="section-header">
-                <span class="section-label">表图（请定期更换表图，长期使用同一表图伪装r18图会导致使用该表图就发不出）</span>
+                <div class="section-title-group">
+                  <span class="section-label">表图</span>
+                  <span class="help-tip">
+                    <button type="button" class="help-badge" aria-label="表图使用提示">?</button>
+                    <span class="help-popover" role="tooltip">请定期更换表图，长期使用同一表图伪装 r18 图会导致使用该表图就发不出</span>
+                  </span>
+                </div>
               </div>
               <div id="coverInputBox" class="image-box input-box" tabindex="0" role="button" aria-label="导入或拖入表图">
                 <div class="image-stage">
@@ -44,7 +64,13 @@
 
             <div class="box-block">
               <div class="section-header">
-                <span class="section-label">里图（支持拖入文件夹批量处理）</span>
+                <div class="section-title-group">
+                  <span class="section-label">里图</span>
+                  <span class="help-tip">
+                    <button type="button" class="help-badge" aria-label="里图批量导入提示">?</button>
+                    <span class="help-popover" role="tooltip">支持多选图片或直接拖入文件夹批量处理</span>
+                  </span>
+                </div>
                 <button id="importHiddenFolderBtn" type="button" class="btn-mini" title="批量导入包含多张里图的文件夹">导入文件夹</button>
               </div>
               <div id="hiddenInputBox" class="image-box input-box" tabindex="0" role="button" aria-label="导入或拖入里图">
@@ -65,7 +91,13 @@
           <div class="workspace-col">
             <div class="box-block tall-box">
               <div class="section-header">
-                <span class="section-label">伪装图预览（网页端渲染方式可能会导致显示里图，保存本地及上传qq则正常）</span>
+                <div class="section-title-group">
+                  <span class="section-label">伪装图预览</span>
+                  <span class="help-tip help-tip-right">
+                    <button type="button" class="help-badge" aria-label="预览显示说明">?</button>
+                    <span class="help-popover" role="tooltip">网页端渲染方式可能会导致显示里图，保存本地及上传 QQ 则正常</span>
+                  </span>
+                </div>
               </div>
               <div id="cloakResultBox" class="image-box output-box">
                 <div class="image-stage">
@@ -83,63 +115,90 @@
 
         <!-- 左侧控制区 -->
         <div class="control-card">
+          <!-- 1. 尺寸对齐 -->
           <div class="control-row">
-            <label class="control-label" for="resizeModeSelect">尺寸对齐（以里图为基准）：</label>
+            <label class="control-label" for="resizeModeSelect">尺寸对齐：</label>
             <select id="resizeModeSelect" class="select-input">
-              <option value="transparent_center" selected>留透明底居中</option>
+              <option value="auto" selected>自动（根据表图边缘匹配底色）</option>
+              <option value="transparent_center">留透明底居中</option>
               <option value="white_center">留白底居中</option>
               <option value="black_center">留黑底居中</option>
               <option value="stretch_fill">拉伸铺满</option>
             </select>
           </div>
 
-          <div class="control-row">
-            <label class="checkbox-label" title="勾选且文案非空时，在生成伪装图的表图上自动叠加白色圆角胶囊提示（仅作用于表图，不影响里图）">
-              <input id="coverHintCheck" type="checkbox" checked />
-              <span>添加表图提示图层</span>
-            </label>
-            <label class="control-label" for="coverHintPosSelect">位置：</label>
-            <select id="coverHintPosSelect" class="select-input">
-              <option value="top_center" selected>正中央上方</option>
-              <option value="bottom_left">左下角</option>
-            </select>
-            <label class="control-label" for="coverHintFontSizeInput">字号：</label>
-            <input id="coverHintFontSizeInput" type="number" class="number-input" min="16" max="120" step="2" value="90" title="提示文案基准字号（16~120，默认 90）；描边、行距与胶囊内边距同步缩放并按表图分辨率自适应" />
+          <!-- 2. 表图提示图层（独立浅色卡片，取消勾选自动收起） -->
+          <div class="sub-card" id="coverHintCard">
+            <div class="sub-card-header">
+              <label class="checkbox-label">
+                <input id="coverHintCheck" type="checkbox" checked />
+                <span>表图提示图层</span>
+              </label>
+              <span class="help-tip help-tip-right">
+                <button type="button" class="help-badge" aria-label="提示图层说明">?</button>
+                <span class="help-popover" role="tooltip">仅在表图叠加白色圆角胶囊提示文字，不影响里图与去伪装还原</span>
+              </span>
+            </div>
+            <div id="coverHintBody" class="sub-card-body">
+              <div class="control-row">
+                <label class="control-label" for="coverHintPosSelect">位置：</label>
+                <select id="coverHintPosSelect" class="select-input">
+                  <option value="top_center" selected>正中央上方</option>
+                  <option value="bottom_left">左下角</option>
+                </select>
+                <label class="control-label" for="coverHintFontSizeInput">字号：</label>
+                <input id="coverHintFontSizeInput" type="number" class="number-input" min="16" max="120" step="2" value="90" title="提示文案基准字号（16~120，默认 90）；描边、行距与内边距同步自适应缩放" />
+              </div>
+              <div class="control-row control-row-top">
+                <label class="control-label" for="coverHintTextInput">文案：</label>
+                <textarea id="coverHintTextInput" class="textarea-input" rows="2" placeholder="输入提示文案（支持换行）...">点击左下角&#10;“查看原图”按钮</textarea>
+              </div>
+            </div>
           </div>
 
-          <div class="control-row control-row-top">
-            <label class="control-label" for="coverHintTextInput">提示文案：</label>
-            <textarea id="coverHintTextInput" class="textarea-input" rows="2" placeholder="输入提示文案（支持多行换行）...">点击左下角&#10;“查看原图”按钮</textarea>
-          </div>
+          <!-- 3. 里图防检测保护（默认收起的折叠面板，动态展示状态摘要） -->
+          <details id="protectionDetails" class="sub-card collapse-card">
+            <summary class="collapse-summary">
+              <span class="collapse-title">里图防检测保护</span>
+              <span class="collapse-right">
+                <span id="protectionSummary" class="collapse-summary-badge">噪点：轻度 · pHash · 随机哈希</span>
+                <span class="collapse-chevron" aria-hidden="true">▸</span>
+              </span>
+            </summary>
+            <div class="collapse-body">
+              <div class="control-row">
+                <label class="control-label" for="noiseLevelSelect">AI 对抗噪点：</label>
+                <select id="noiseLevelSelect" class="select-input" title="仅作用于里图：YCbCr 色度空间微扰，保护 Alpha，不影响表图清晰度与体积">
+                  <option value="off">关闭</option>
+                  <option value="light" selected>轻度</option>
+                  <option value="medium">中度</option>
+                  <option value="strong">重度</option>
+                </select>
+              </div>
+              <div class="control-row">
+                <label class="checkbox-label" title="仅作用于里图：0.5%~1.2% 微幅裁切还原 + ±1%~2% 伽马/对比度微调">
+                  <input id="phashPerturbCheck" type="checkbox" checked />
+                  <span>抗相似图查重 (pHash)</span>
+                </label>
+                <label class="checkbox-label" title="作用于里图与输出文件：微调 48~96 个不透明像素 RGB (±1)，确保哈希唯一">
+                  <input id="hashPerturbCheck" type="checkbox" checked />
+                  <span>随机哈希扰动</span>
+                </label>
+              </div>
+            </div>
+          </details>
 
+          <!-- 4. 导出目录 -->
           <div class="control-row">
-            <label class="control-label" for="noiseLevelSelect">里图 AI 对抗噪点：</label>
-            <select id="noiseLevelSelect" class="select-input" title="仅作用于里图：在 YCbCr 色度空间注入高频棋盘格 + 受控高斯微扰，保护 Alpha，不影响表图清晰度与体积">
-              <option value="off">关闭</option>
-              <option value="light" selected>轻度</option>
-              <option value="medium">中度</option>
-              <option value="strong">重度</option>
-            </select>
-            <label class="checkbox-label" title="仅作用于里图：执行 0.5%~1.2% 微幅裁切还原 + ±1%~2% 伽马/对比度微调，打破感知哈希查重">
-              <input id="phashPerturbCheck" type="checkbox" checked />
-              <span>里图抗相似图查重 (pHash 扰动)</span>
-            </label>
-            <label class="checkbox-label" title="作用于里图与输出文件：随机微调里图 48~96 个不透明像素 RGB (±1)，配合随机填充确保每次生成哈希唯一">
-              <input id="hashPerturbCheck" type="checkbox" checked />
-              <span>随机哈希扰动</span>
-            </label>
-          </div>
-
-          <div class="control-row">
-            <label class="control-label" for="batchExportDirDisplay">批量导出目录：</label>
-            <input id="batchExportDirDisplay" type="text" class="text-input" readonly placeholder="设置后单图/多图/文件夹均自动保存至该目录；未设置时单图手动下载、批量打包 .zip" />
+            <label class="control-label" for="batchExportDirDisplay">导出目录：</label>
+            <input id="batchExportDirDisplay" type="text" class="text-input" readonly placeholder="可选；设置后自动保存，未设则手动/ZIP下载" />
             <button id="chooseBatchExportDirBtn" type="button" class="btn-secondary">选择目录</button>
             <button id="clearBatchExportDirBtn" type="button" class="btn-secondary">清空</button>
           </div>
 
           <button id="generateBtn" type="button" class="btn-primary">执行生成（预览）</button>
 
-          <div id="cloakStatusBar" class="status-bar" data-level="info">就绪：请导入表图与里图（支持单图、多选或批量文件夹）。</div>
+          <div id="cloakStatusBar" class="status-bar" data-level="info">就绪：请导入表图与里图（支持单图、多选或文件夹）。</div>
         </div>
       </section>
 
@@ -154,7 +213,13 @@
           <div class="workspace-col">
             <div class="box-block tall-box">
               <div class="section-header">
-                <span class="section-label">伪装图（单图即时解析 / 拖入文件夹静默批量）</span>
+                <div class="section-title-group">
+                  <span class="section-label">伪装图</span>
+                  <span class="help-tip">
+                    <button type="button" class="help-badge" aria-label="伪装图解析提示">?</button>
+                    <span class="help-popover" role="tooltip">单图拖入即时解析，多选或拖入文件夹静默批量提取里图</span>
+                  </span>
+                </div>
                 <button id="importUncloakFolderBtn" type="button" class="btn-mini" title="选择包含多张伪装图的文件夹，静默批量提取里图">批量提取文件夹</button>
               </div>
               <div id="uncloakInputBox" class="image-box input-box" tabindex="0" role="button" aria-label="导入或拖入伪装图">
@@ -211,7 +276,7 @@
         <div class="control-card">
           <div class="control-row">
             <label class="control-label" for="uncloakSaveDirDisplay">保存路径：</label>
-            <input id="uncloakSaveDirDisplay" type="text" class="text-input" readonly placeholder="设置保存目录后可勾选自动保存；未选目录时批量将打包 .zip 下载" />
+            <input id="uncloakSaveDirDisplay" type="text" class="text-input" readonly placeholder="可选；设目录可自动保存，批量未设则打包 .zip" />
             <button id="chooseUncloakSaveDirBtn" type="button" class="btn-secondary">选择目录</button>
             <button id="clearUncloakSaveDirBtn" type="button" class="btn-secondary">清空</button>
           </div>
@@ -234,12 +299,12 @@
     </main>
   </div>
 
-  <!-- 全部使用本地传统 defer 脚本（禁止 type="module"，确保 file:// 双击零报错） -->
-  <script defer src="libs/pako.min.js" data-worker-bundle="pako"></script>
-  <script defer src="libs/jszip.min.js"></script>
-  <script defer src="js/png-codec.js" data-worker-bundle="png-codec"></script>
-  <script defer src="js/hidden-protector.js" data-worker-bundle="hidden-protector"></script>
-  <script defer src="js/apng-engine.js" data-worker-bundle="apng-engine"></script>
-  <script defer src="js/app.js"></script>
+  <!-- 全部使用本地传统 defer 脚本（禁止 type="module"，确保 file:// 双击零报错；附加 ?v=1.5.3 防缓存） -->
+  <script defer src="libs/pako.min.js?v=1.5.3" data-worker-bundle="pako"></script>
+  <script defer src="libs/jszip.min.js?v=1.5.3"></script>
+  <script defer src="js/png-codec.js?v=1.5.3" data-worker-bundle="png-codec"></script>
+  <script defer src="js/hidden-protector.js?v=1.5.3" data-worker-bundle="hidden-protector"></script>
+  <script defer src="js/apng-engine.js?v=1.5.3" data-worker-bundle="apng-engine"></script>
+  <script defer src="js/app.js?v=1.5.3"></script>
 </body>
 </html>
