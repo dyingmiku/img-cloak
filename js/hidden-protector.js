@@ -172,23 +172,9 @@
     return out;
   }
 
-  // ---- SFC32 PRNG (128-bit state, fast, high quality, deterministic from seed) ----
-  function createRng(seedText, batchIndex, itemSalt) {
-    const cleaned = (seedText || "").trim();
-    const bIdx = batchIndex || 0;
-    const salt = itemSalt || "";
-
-    let seedBytes;
-    if (!cleaned) {
-      seedBytes = getOsRandomBytes(16);
-    } else {
-      const material =
-        bIdx === 0 && !salt
-          ? cleaned
-          : cleaned + "::batch=" + bIdx + "::item=" + salt;
-      seedBytes = sha256Bytes(utf8Encode(material)).subarray(0, 16);
-    }
-
+  // ---- SFC32 PRNG (128-bit state, always seeded from OS true randomness) ----
+  function createRng() {
+    const seedBytes = getOsRandomBytes(16);
     const dv = new DataView(seedBytes.buffer, seedBytes.byteOffset, 16);
     let a = dv.getUint32(0, false);
     let b = dv.getUint32(4, false);
@@ -217,7 +203,6 @@
     let spareGauss = 0;
 
     return {
-      isDeterministic: Boolean(cleaned),
       nextU32: nextU32,
       nextFloat: function () {
         return nextU32() / 4294967296.0;
@@ -545,21 +530,22 @@
     return out;
   }
 
-  function protectHiddenRgba(rgba, width, height, options, rng) {
+  function protectRgba(rgba, width, height, options, rng) {
     const opts = options || {};
     const noiseLevel = opts.noiseLevel || NoiseLevel.LIGHT;
     const enablePhash = opts.enablePhashPerturb !== undefined ? Boolean(opts.enablePhashPerturb) : true;
     const enableHash = opts.enableHashPerturb !== undefined ? Boolean(opts.enableHashPerturb) : true;
+    const gen = rng || createRng();
 
     let work = rgba;
     if (enablePhash) {
-      work = applyPhashPerturbation(work, width, height, rng);
+      work = applyPhashPerturbation(work, width, height, gen);
     }
     if (noiseLevel !== NoiseLevel.OFF) {
-      work = applyYcbcrAdversarialNoise(work, width, height, noiseLevel, rng);
+      work = applyYcbcrAdversarialNoise(work, width, height, noiseLevel, gen);
     }
     if (enableHash) {
-      work = applyMicroPixelHashPerturbation(work, width, height, rng, 48, 96);
+      work = applyMicroPixelHashPerturbation(work, width, height, gen, 48, 96);
     }
     return work;
   }
@@ -572,7 +558,8 @@
     applyPhashPerturbation: applyPhashPerturbation,
     applyYcbcrAdversarialNoise: applyYcbcrAdversarialNoise,
     applyMicroPixelHashPerturbation: applyMicroPixelHashPerturbation,
-    protectHiddenRgba: protectHiddenRgba,
+    protectRgba: protectRgba,
+    protectHiddenRgba: protectRgba,
   };
 
   if (typeof module !== "undefined" && module.exports) {

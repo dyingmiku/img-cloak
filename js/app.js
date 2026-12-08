@@ -1,5 +1,5 @@
 /* ============================================================================
- * APNG 伪装与去伪装工具 v1.4.2 - 前端交互与工作流控制器
+ * APNG 伪装与去伪装工具 v1.5.2 - 前端交互与工作流控制器
  * 特点：
  *   - 传统 IIFE 封装（无 ES module，file:// 双击零报错）
  *   - Blob Web Worker（单文件版与 https 版自动启用）+ 失败平滑降级为主线程异步分片
@@ -48,35 +48,13 @@
   }
 
   /**
-   * 将离线内嵌的 Base64 Data URL 解码为标准 File 对象（绝不使用 fetch，确保 file:// 协议零跨域报错）。
+   * 兼容桌面端扩展名与移动端相册（部分移动端图片文件名无扩展名但具备 image/* MIME 类型）。
    */
-  function dataUrlToFile(dataUrl, filename, fallbackMime) {
-    const commaIdx = dataUrl.indexOf(",");
-    if (commaIdx < 0) {
-      throw new Error("无效的 Data URL");
-    }
-    const header = dataUrl.slice(0, commaIdx);
-    const base64Body = dataUrl.slice(commaIdx + 1);
-    const mimeMatch = header.match(/data:([^;]+);base64/i);
-    const mime = mimeMatch ? mimeMatch[1] : fallbackMime || "image/png";
-
-    const binaryStr = atob(base64Body);
-    const len = binaryStr.length;
-    const bytes = new Uint8Array(len);
-    for (let i = 0; i < len; i++) {
-      bytes[i] = binaryStr.charCodeAt(i);
-    }
-
-    if (typeof File === "function") {
-      try {
-        return new File([bytes], filename, { type: mime });
-      } catch (_e) {
-        // 兼容极老浏览器不支持 File 构造器时回退 Blob
-      }
-    }
-    const blob = new Blob([bytes], { type: mime });
-    blob.name = filename;
-    return blob;
+  function isSupportedImageFile(file) {
+    if (!file) return false;
+    if (ApngEngine.isSupportedImageName(file.name)) return true;
+    if (file.type && file.type.toLowerCase().indexOf("image/") === 0) return true;
+    return false;
   }
 
   /**
@@ -192,6 +170,224 @@
     const outData = dstCtx.getImageData(0, 0, targetW, targetH);
     return new Uint8Array(outData.data.buffer);
   }
+
+  // ---- v1.5.2 表图提示水印图层渲染器（与桌面版 CoverHintRenderer 视觉与缩放公式 1:1 保持一致） ----
+  const COVER_HINT_FONT_FAMILY =
+    '"Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Hiragino Sans GB", "SimHei", sans-serif';
+  const COVER_HINT_FONT_SIZE_MIN = 16;
+  const COVER_HINT_FONT_SIZE_MAX = 120;
+  const DEFAULT_COVER_HINT_FONT_SIZE = 90;
+  const COVER_HINT_REF_DIM = 1080.0;
+
+  function clampCoverHintFontSize(val) {
+    const n = Math.round(Number(val));
+    if (!Number.isFinite(n)) return DEFAULT_COVER_HINT_FONT_SIZE;
+    return Math.max(COVER_HINT_FONT_SIZE_MIN, Math.min(COVER_HINT_FONT_SIZE_MAX, n));
+  }
+
+  function parseCoverHintLines(text) {
+    const normalized = String(text || "").replace(/\r\n?/g, "\n");
+    const rawLines = normalized.split("\n");
+    const lines = [];
+    for (let i = 0; i < rawLines.length; i++) {
+      const trimmed = rawLines[i].trim();
+      if (trimmed.length > 0) lines.push(trimmed);
+    }
+    return lines;
+  }
+
+  function drawRoundedRectPath(ctx, x, y, w, h, r) {
+    const radius = Math.max(0, Math.min(r, w / 2, h / 2));
+    ctx.beginPath();
+    ctx.moveTo(x + radius, y);
+    ctx.arcTo(x + w, y, x + w, y + h, radius);
+    ctx.arcTo(x + w, y + h, x, y + h, radius);
+    ctx.arcTo(x, y + h, x, y, radius);
+    ctx.arcTo(x, y, x + w, y, radius);
+    ctx.closePath();
+  }
+
+  function measureCoverHintLayout(ctx, lines, fontSize) {
+    const strokeW = Math.max(2, Math.round(fontSize * 0.13));
+    const lineGap = Math.max(2, Math.round(fontSize * 0.28));
+    const padX = Math.max(8, Math.round(fontSize * 0.55));
+    const padY = Math.max(6, Math.round(fontSize * 0.36));
+    const minLineH = Math.max(1, Math.round(fontSize * 0.95));
+
+    ctx.font = "700 " + fontSize + "px " + COVER_HINT_FONT_FAMILY;
+
+    const lineHeights = [];
+    let maxLineW = 0;
+    let totalTextH = 0;
+
+    for (let i = 0; i < lines.length; i++) {
+      const m = ctx.measureText(lines[i]);
+      const lw = Math.max(1, Math.ceil(m.width + strokeW * 2));
+      let measuredH = Math.round(fontSize * 1.05 + strokeW * 2);
+      if (
+        typeof m.actualBoundingBoxAscent === "number" &&
+        typeof m.actualBoundingBoxDescent === "number" &&
+        m.actualBoundingBoxAscent + m.actualBoundingBoxDescent > 0
+      ) {
+        measuredH = Math.ceil(m.actualBoundingBoxAscent + m.actualBoundingBoxDescent + strokeW * 2);
+      }
+      const lh = Math.max(minLineH, measuredH);
+      lineHeights.push(lh);
+      if (lw > maxLineW) maxLineW = lw;
+      totalTextH += lh;
+      if (i > 0) totalTextH += lineGap;
+    }
+
+    return {
+      fontSize: fontSize,
+      strokeW: strokeW,
+      lineGap: lineGap,
+      padX: padX,
+      padY: padY,
+      lineHeights: lineHeights,
+      maxLineW: maxLineW,
+      totalTextH: totalTextH,
+    };
+  }
+
+  /**
+   * 仅在透明叠加层 Canvas 上绘制高不透明度白色圆角胶囊与多行描边文字，再无损 Porter-Duff OVER 合成至表图 RGBA 副本；
+   * 胶囊区域外的表图像素保持 100% 比特无损，且绝不影响里图与去伪装。
+   */
+  function applyCoverHintWatermarkOnRgba(coverRgba, width, height, hintOptions) {
+    if (!hintOptions || !hintOptions.enabled) {
+      return coverRgba;
+    }
+    const lines = parseCoverHintLines(hintOptions.text);
+    if (lines.length === 0 || width < 24 || height < 24) {
+      return coverRgba;
+    }
+
+    const overlayCanvas = document.createElement("canvas");
+    overlayCanvas.width = width;
+    overlayCanvas.height = height;
+    const ctx = overlayCanvas.getContext("2d", { willReadFrequently: true });
+    if (!ctx) {
+      return coverRgba;
+    }
+
+    const minDim = Math.min(width, height);
+    const userFontSize = clampCoverHintFontSize(hintOptions.fontSize);
+    let fontSize = Math.max(10, Math.round(userFontSize * (minDim / COVER_HINT_REF_DIM)));
+    const marginX = Math.max(6, Math.round(width * 0.032));
+    const marginY = Math.max(6, Math.round(height * 0.035));
+    const maxCapsuleW = Math.max(20, width - 2 * marginX);
+    const maxCapsuleH = Math.max(
+      18,
+      Math.min(height - 2 * marginY, Math.round(height * 0.65))
+    );
+
+    let layout = measureCoverHintLayout(ctx, lines, fontSize);
+    let capsuleW = layout.maxLineW + 2 * layout.padX;
+    let capsuleH = layout.totalTextH + 2 * layout.padY;
+
+    // 若长文案、大字号或行数较多导致超出安全区，自动等比缩字重测防止溢出
+    if (capsuleW > maxCapsuleW || capsuleH > maxCapsuleH) {
+      const scale = Math.min(
+        maxCapsuleW / Math.max(1, capsuleW),
+        maxCapsuleH / Math.max(1, capsuleH)
+      );
+      const shrunk = Math.max(10, Math.floor(fontSize * scale * 0.96));
+      if (shrunk < fontSize) {
+        fontSize = shrunk;
+        layout = measureCoverHintLayout(ctx, lines, fontSize);
+        capsuleW = layout.maxLineW + 2 * layout.padX;
+        capsuleH = layout.totalTextH + 2 * layout.padY;
+      }
+    }
+
+    capsuleW = Math.min(capsuleW, Math.max(16, width - 4));
+    capsuleH = Math.min(capsuleH, Math.max(16, height - 4));
+    const radius = Math.max(
+      6,
+      Math.min(Math.round(layout.fontSize * 0.45), Math.floor(capsuleH / 2), Math.floor(capsuleW / 2))
+    );
+
+    let boxX;
+    let boxY;
+    if (hintOptions.position === "bottom_left") {
+      boxX = Math.max(2, Math.min(marginX, width - capsuleW - 2));
+      boxY = Math.max(2, Math.min(height - marginY - capsuleH, height - capsuleH - 2));
+    } else {
+      // top_center: 正中央上方
+      boxX = Math.max(2, Math.min(Math.round((width - capsuleW) / 2), width - capsuleW - 2));
+      boxY = Math.max(2, Math.min(marginY, height - capsuleH - 2));
+    }
+
+    // 1. 绘制高不透明度白色圆角胶囊底板 + 细微浅灰深色描边（防止在纯白表图上融为一体）
+    drawRoundedRectPath(ctx, boxX, boxY, capsuleW, capsuleH, radius);
+    ctx.fillStyle = "rgba(255, 255, 255, 0.92)";
+    ctx.fill();
+    ctx.lineWidth = Math.max(1, Math.round(layout.fontSize * 0.045));
+    ctx.strokeStyle = "rgba(15, 23, 42, 0.22)";
+    ctx.stroke();
+
+    // 2. 逐行居中绘制黑色描边 + 白色粗体字
+    ctx.font = "700 " + layout.fontSize + "px " + COVER_HINT_FONT_FAMILY;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.lineJoin = "round";
+    ctx.miterLimit = 2;
+
+    const textCx = boxX + capsuleW / 2;
+    let curY = boxY + (capsuleH - layout.totalTextH) / 2;
+    for (let i = 0; i < lines.length; i++) {
+      const lh = layout.lineHeights[i];
+      const cy = curY + lh / 2;
+      ctx.lineWidth = layout.strokeW * 2;
+      ctx.strokeStyle = "rgba(0, 0, 0, 0.96)";
+      ctx.strokeText(lines[i], textCx, cy);
+      ctx.fillStyle = "#FFFFFF";
+      ctx.fillText(lines[i], textCx, cy);
+      curY += lh + layout.lineGap;
+    }
+
+    // 3. 将透明叠加层通过精确 Porter-Duff OVER 合成到表图 RGBA 副本上
+    const ov = ctx.getImageData(0, 0, width, height).data;
+    const out = new Uint8Array(coverRgba);
+    const total = out.length;
+    for (let idx = 0; idx < total; idx += 4) {
+      const sa = ov[idx + 3];
+      if (sa === 0) continue;
+      if (sa === 255) {
+        out[idx] = ov[idx];
+        out[idx + 1] = ov[idx + 1];
+        out[idx + 2] = ov[idx + 2];
+        out[idx + 3] = 255;
+        continue;
+      }
+      const sAlpha = sa / 255.0;
+      const dAlpha = out[idx + 3] / 255.0;
+      const outAlpha = sAlpha + dAlpha * (1.0 - sAlpha);
+      if (outAlpha <= 0) {
+        out[idx] = 0;
+        out[idx + 1] = 0;
+        out[idx + 2] = 0;
+        out[idx + 3] = 0;
+      } else {
+        const inv = 1.0 / outAlpha;
+        out[idx] = Math.round((ov[idx] * sAlpha + out[idx] * dAlpha * (1.0 - sAlpha)) * inv);
+        out[idx + 1] = Math.round(
+          (ov[idx + 1] * sAlpha + out[idx + 1] * dAlpha * (1.0 - sAlpha)) * inv
+        );
+        out[idx + 2] = Math.round(
+          (ov[idx + 2] * sAlpha + out[idx + 2] * dAlpha * (1.0 - sAlpha)) * inv
+        );
+        out[idx + 3] = Math.round(outAlpha * 255.0);
+      }
+    }
+    return out;
+  }
+
+  NS.CoverHintRenderer = {
+    parseLines: parseCoverHintLines,
+    applyToRgba: applyCoverHintWatermarkOnRgba,
+  };
 
   // ---- 完整文件夹拖入读取（循环 readEntries 突破 Chrome 单次 100 条上限） ----
   function readAllDirectoryEntries(dirEntry) {
@@ -352,8 +548,6 @@
         "        coverRgba: new Uint8Array(msg.coverBuffer),",
         "        hiddenRgba: new Uint8Array(msg.hiddenBuffer),",
         "        protection: msg.protection,",
-        "        batchIndex: msg.batchIndex,",
-        "        itemSalt: msg.itemSalt,",
         "        suggestedName: msg.suggestedName",
         "      });",
         "      self.postMessage({ id: msg.id, ok: true, result: {",
@@ -511,8 +705,6 @@
               coverBuffer: coverCopy.buffer,
               hiddenBuffer: hiddenCopy.buffer,
               protection: params.protection,
-              batchIndex: params.batchIndex,
-              itemSalt: params.itemSalt,
               suggestedName: params.suggestedName,
             },
             [coverCopy.buffer, hiddenCopy.buffer]
@@ -639,7 +831,9 @@
     function setFolderBatchPreview(folderName, files) {
       revokeCurrent();
       const count = files.length;
-      const caption = "批量文件夹：" + folderName + "（共 " + count + " 张图片）";
+      const prefix =
+        folderName === "多选文件" ? "批量多选" : "批量文件夹：" + folderName;
+      const caption = prefix + "（共 " + count + " 张图片）";
       if (count > 0) {
         const url = URL.createObjectURL(files[0]);
         currentUrl = url;
@@ -925,10 +1119,13 @@
     const hiddenFolderInput = document.getElementById("hiddenFolderInput");
     const importHiddenFolderBtn = document.getElementById("importHiddenFolderBtn");
     const resizeModeSelect = document.getElementById("resizeModeSelect");
+    const coverHintCheck = document.getElementById("coverHintCheck");
+    const coverHintPosSelect = document.getElementById("coverHintPosSelect");
+    const coverHintFontSizeInput = document.getElementById("coverHintFontSizeInput");
+    const coverHintTextInput = document.getElementById("coverHintTextInput");
     const noiseLevelSelect = document.getElementById("noiseLevelSelect");
     const phashPerturbCheck = document.getElementById("phashPerturbCheck");
     const hashPerturbCheck = document.getElementById("hashPerturbCheck");
-    const randomSeedInput = document.getElementById("randomSeedInput");
     const batchExportDirDisplay = document.getElementById("batchExportDirDisplay");
     const chooseBatchExportDirBtn = document.getElementById("chooseBatchExportDirBtn");
     const clearBatchExportDirBtn = document.getElementById("clearBatchExportDirBtn");
@@ -942,6 +1139,19 @@
         "当前环境不支持直接写入目录，批量处理将自动打包 .zip 下载";
     }
 
+    function syncCoverHintControls() {
+      const hintActive = Boolean(coverHintCheck.checked && !cloakState.isBusy);
+      coverHintPosSelect.disabled = !hintActive;
+      coverHintFontSizeInput.disabled = !hintActive;
+      coverHintTextInput.disabled = !hintActive;
+    }
+
+    coverHintCheck.addEventListener("change", syncCoverHintControls);
+    coverHintFontSizeInput.addEventListener("change", function () {
+      coverHintFontSizeInput.value = String(clampCoverHintFontSize(coverHintFontSizeInput.value));
+    });
+    syncCoverHintControls();
+
     function setCloakStatus(text, level) {
       cloakStatusBar.textContent = text;
       cloakStatusBar.setAttribute("data-level", level || "info");
@@ -951,10 +1161,11 @@
       cloakState.isBusy = busy;
       generateBtn.disabled = busy;
       resizeModeSelect.disabled = busy;
+      coverHintCheck.disabled = busy;
+      syncCoverHintControls();
       noiseLevelSelect.disabled = busy;
       phashPerturbCheck.disabled = busy;
       hashPerturbCheck.disabled = busy;
-      randomSeedInput.disabled = busy;
       importHiddenFolderBtn.disabled = busy;
       if (SUPPORTS_DIR_PICKER) {
         chooseBatchExportDirBtn.disabled = busy;
@@ -963,7 +1174,7 @@
     }
 
     function onCoverSelected(file) {
-      if (!ApngEngine.isSupportedImageName(file.name)) {
+      if (!isSupportedImageFile(file)) {
         setCloakStatus("不支持的表图格式：" + file.name, "error");
         return;
       }
@@ -973,7 +1184,7 @@
     }
 
     function onHiddenSingleSelected(file) {
-      if (!ApngEngine.isSupportedImageName(file.name)) {
+      if (!isSupportedImageFile(file)) {
         setCloakStatus("不支持的里图格式：" + file.name, "error");
         return;
       }
@@ -986,7 +1197,7 @@
 
     function onHiddenBatchSelected(folderName, files) {
       const valid = files.filter(function (f) {
-        return ApngEngine.isSupportedImageName(f.name);
+        return isSupportedImageFile(f);
       });
       valid.sort(function (a, b) {
         return a.name.toLowerCase().localeCompare(b.name.toLowerCase());
@@ -1001,7 +1212,7 @@
       cloakState.hiddenBatchFolderName = folderName;
       hiddenBox.setFolderBatchPreview(folderName, valid);
       setCloakStatus(
-        "已进入批量模式：共加载 " + valid.length + " 张里图（文件夹：" + folderName + "）。",
+        "已进入批量模式：共加载 " + valid.length + " 张里图（来源：" + folderName + "）。",
         "info"
       );
     }
@@ -1020,10 +1231,10 @@
       onFolderFiles: onHiddenBatchSelected,
       onMultiFiles: function (files) {
         const valid = files.filter(function (f) {
-          return ApngEngine.isSupportedImageName(f.name);
+          return isSupportedImageFile(f);
         });
         if (valid.length === 0) {
-          setCloakStatus("拖入的文件中没有支持的图片格式。", "warning");
+          setCloakStatus("所选文件中没有支持的图片格式。", "warning");
           return;
         }
         if (valid.length === 1) {
@@ -1056,7 +1267,10 @@
         if (handle) {
           cloakState.exportDirHandle = handle;
           batchExportDirDisplay.value = handle.name;
-          setCloakStatus("已设置批量导出目录：" + handle.name, "info");
+          setCloakStatus(
+            "已设置导出目录：" + handle.name + "（单图及批量生成完成后均会自动无覆盖保存至此目录）",
+            "info"
+          );
         }
       } catch (err) {
         setCloakStatus("选择目录失败：" + (err.message || err), "error");
@@ -1068,29 +1282,22 @@
       batchExportDirDisplay.value = "";
     });
 
-    // v1.4.1：自动加载离线内嵌的默认表图 maskimg.png（用户可随时点击或拖入新图替换）
-    (function loadEmbeddedDefaultCover() {
-      const def = NS.DefaultCover;
-      if (!def || !def.dataUrl) return;
-      try {
-        const fname = def.filename || "maskimg.png";
-        const defaultFile = dataUrlToFile(def.dataUrl, fname, def.mimeType || "image/png");
-        onCoverSelected(defaultFile);
-        setCloakStatus(
-          "已自动载入默认表图：" + fname + "（可随时点击或拖入新图片替换）。",
-          "info"
-        );
-      } catch (_ignore) {
-        // 静默回退至默认空白占位
-      }
-    })();
+    function getCurrentCoverHintOptions() {
+      const clampedSize = clampCoverHintFontSize(coverHintFontSizeInput.value);
+      coverHintFontSizeInput.value = String(clampedSize);
+      return {
+        enabled: coverHintCheck.checked,
+        position: coverHintPosSelect.value,
+        text: coverHintTextInput.value,
+        fontSize: clampedSize,
+      };
+    }
 
     function getCurrentProtectionOptions() {
       return {
         noiseLevel: noiseLevelSelect.value,
         enablePhashPerturb: phashPerturbCheck.checked,
         enableHashPerturb: hashPerturbCheck.checked,
-        seedText: randomSeedInput.value.trim(),
       };
     }
 
@@ -1109,6 +1316,7 @@
       }
 
       const resizeMode = resizeModeSelect.value;
+      const coverHint = getCurrentCoverHintOptions();
       const protection = getCurrentProtectionOptions();
 
       setCloakBusy(true);
@@ -1128,19 +1336,37 @@
             hiddenDecoded.height,
             resizeMode
           );
-          const suggestedName =
-            ApngEngine.sanitizeStem(ApngEngine.getStem(hiddenFile.name)) + "_cloaked.png";
+          const finalCoverRgba = applyCoverHintWatermarkOnRgba(
+            alignedCoverRgba,
+            hiddenDecoded.width,
+            hiddenDecoded.height,
+            coverHint
+          );
+          const stem = ApngEngine.sanitizeStem(ApngEngine.getStem(hiddenFile.name)) + "_cloaked";
+          const suggestedName = stem + ".png";
 
           const result = await taskRunner.runCloak({
             width: hiddenDecoded.width,
             height: hiddenDecoded.height,
-            coverRgba: alignedCoverRgba,
+            coverRgba: finalCoverRgba,
             hiddenRgba: hiddenDecoded.data,
             protection: protection,
-            batchIndex: 0,
-            itemSalt: "",
             suggestedName: suggestedName,
           });
+
+          const useDirWrite = Boolean(SUPPORTS_DIR_PICKER && cloakState.exportDirHandle);
+          let finalName = result.suggestedName;
+          let autoSavedMsg = "";
+          if (useDirWrite) {
+            finalName = await writeBytesToDirNoOverwrite(
+              cloakState.exportDirHandle,
+              stem,
+              result.apngBytes,
+              ".png"
+            );
+            autoSavedMsg =
+              "，已自动无覆盖保存至目录：" + cloakState.exportDirHandle.name + "/" + finalName;
+          }
 
           const caption =
             "APNG 伪装图 (" +
@@ -1150,7 +1376,7 @@
             " · " +
             formatKB(result.apngBytes.length) +
             ")";
-          cloakResultBox.setResultBytes(result.apngBytes, result.suggestedName, caption);
+          cloakResultBox.setResultBytes(result.apngBytes, finalName, caption);
           setCloakStatus(
             "生成成功！分辨率 " +
               result.width +
@@ -1158,7 +1384,8 @@
               result.height +
               "（约 " +
               formatKB(result.apngBytes.length) +
-              "），点击右侧“下载图片”即可保存无损原图。",
+              "）" +
+              (autoSavedMsg || "，点击右侧“下载图片”即可保存无损原图。"),
             "success"
           );
         } else {
@@ -1188,16 +1415,20 @@
                 hiddenDecoded.height,
                 resizeMode
               );
+              const finalCoverRgba = applyCoverHintWatermarkOnRgba(
+                alignedCoverRgba,
+                hiddenDecoded.width,
+                hiddenDecoded.height,
+                coverHint
+              );
               const stem = ApngEngine.sanitizeStem(ApngEngine.getStem(hf.name)) + "_cloaked";
 
               const res = await taskRunner.runCloak({
                 width: hiddenDecoded.width,
                 height: hiddenDecoded.height,
-                coverRgba: alignedCoverRgba,
+                coverRgba: finalCoverRgba,
                 hiddenRgba: hiddenDecoded.data,
                 protection: protection,
-                batchIndex: i + 1,
-                itemSalt: hf.name,
                 suggestedName: stem + ".png",
               });
 
@@ -1418,7 +1649,7 @@
       }
 
       const validFiles = files.filter(function (f) {
-        return ApngEngine.isSupportedImageName(f.name);
+        return isSupportedImageFile(f);
       });
       validFiles.sort(function (a, b) {
         return a.name.toLowerCase().localeCompare(b.name.toLowerCase());

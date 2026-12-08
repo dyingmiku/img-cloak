@@ -1,9 +1,9 @@
 /* ============================================================================
- * APNG Cloak Tool v1.4 - Pure JS APNG Synthesis & Uncloak Engine
- * 100% binary-aligned with apng_cloak_v1.4.py:
+ * APNG Cloak Tool v1.5.2 - Pure JS APNG Synthesis & Uncloak Engine
+ * 100% binary-aligned with apng_cloak_v1.5.2.py:
  *   IHDR -> sRGB(0) -> gAMA(45455) -> pHYs(2664,2664,1) ->
  *   tEXt(Comment\0IDAT + 128KiB) -> acTL(off=131179, num_frames=2, num_plays=0) ->
- *   IDAT(Cover) -> fcTL(W×H,10/100,0,0)+fdAT(Protected Hidden) ->
+ *   IDAT(Clean/Hinted Cover) -> fcTL(W×H,10/100,0,0)+fdAT(Protected Hidden) ->
  *   fcTL(1×1,10/100,0,1)+fdAT(1×1 Transparent) -> IEND
  * ============================================================================ */
 (function (root) {
@@ -102,8 +102,8 @@
     }
   }
 
-  // ---- APNG Cloaker (v1.4 Exact Binary Layout) ----
-  function buildPreActlAncillaryChunks(rng, deterministic) {
+  // ---- APNG Cloaker (v1.4.3 Dual-Protected Exact Binary Layout) ----
+  function buildPreActlAncillaryChunks() {
     const codec = getCodec();
     const protector = getProtector();
 
@@ -120,10 +120,7 @@
     const phys = codec.makeChunk("pHYs", physData);
 
     const prefix = codec.asciiToBytes("Comment\0IDAT"); // 12 bytes
-    const padding =
-      deterministic && rng
-        ? rng.nextBytes(DECOY_TEXT_PADDING_BYTES)
-        : protector.getOsRandomBytes(DECOY_TEXT_PADDING_BYTES);
+    const padding = protector.getOsRandomBytes(DECOY_TEXT_PADDING_BYTES);
     const textPayload = new Uint8Array(prefix.length + padding.length);
     textPayload.set(prefix, 0);
     textPayload.set(padding, prefix.length);
@@ -160,9 +157,11 @@
   }
 
   /**
-   * Compose a v1.4 cloaked APNG directly from aligned cover RGBA & hidden RGBA buffers.
-   * Cover RGBA must already be aligned to (width, height) = hidden dimensions.
-   * Cover is NEVER modified by HiddenProtector.
+   * Compose a v1.5 cloaked APNG directly from aligned (and optionally hinted) cover RGBA
+   * & hidden RGBA buffers.
+   * Protection (pHash + YCbCr noise + micro-pixel RGB ±1 hash perturbation) applies ONLY to hidden,
+   * preserving cover sharpness and compact file size; the 128 KiB true-random tEXt chunk guarantees
+   * every generated APNG output has a unique hash.
    */
   function composeFromRgba(params) {
     const codec = getCodec();
@@ -173,21 +172,17 @@
     const coverRgba = params.coverRgba;
     const hiddenRgba = params.hiddenRgba;
     const protection = params.protection || {};
-    const batchIndex = params.batchIndex || 0;
-    const itemSalt = params.itemSalt || "";
     const suggestedName = params.suggestedName || "cloaked.png";
 
-    const seedText = protection.seedText || "";
-    const deterministic = Boolean(seedText.trim());
-    const rng = protector.createRng(seedText, batchIndex, itemSalt);
+    const rngHidden = protector.createRng();
 
-    // 1. Protect ONLY hidden image (never cover!)
-    const protectedHiddenRgba = protector.protectHiddenRgba(
+    // 1. Protect ONLY hidden image using true-random entropy (cover stays clean/sharp)
+    const protectedHiddenRgba = protector.protectRgba(
       hiddenRgba,
       width,
       height,
       protection,
-      rng
+      rngHidden
     );
 
     // 2. Encode clean metadata-free PNGs (IHDR + IDAT + IEND only)
@@ -209,7 +204,7 @@
     const hiddenIdats = extractIdatPayloads(hiddenPngBytes);
     const holdIdats = extractIdatPayloads(hold1x1PngBytes);
 
-    // 3. Assemble exact v1.4 / target.png APNG binary structure
+    // 3. Assemble exact v1.4.3 / target.png APNG binary structure
     const ihdrData = new Uint8Array(13);
     codec.writeU32BE(ihdrData, 0, width);
     codec.writeU32BE(ihdrData, 4, height);
@@ -225,8 +220,8 @@
 
     const parts = [codec.PNG_SIGNATURE, codec.makeChunk("IHDR", ihdrData)];
 
-    // Inject sRGB, gAMA, pHYs, 128 KiB tEXt before acTL (acTL offset = 131,179)
-    const ancChunks = buildPreActlAncillaryChunks(rng, deterministic);
+    // Inject sRGB, gAMA, pHYs, 128 KiB true-random tEXt before acTL (acTL offset = 131,179)
+    const ancChunks = buildPreActlAncillaryChunks();
     for (let i = 0; i < ancChunks.length; i++) parts.push(ancChunks[i]);
 
     parts.push(codec.makeChunk("acTL", actlData));
@@ -598,7 +593,7 @@
   }
 
   NS.ApngEngine = {
-    VERSION: "1.4.2",
+    VERSION: "1.5.2",
     NOT_CLOAKED_MESSAGE: NOT_CLOAKED_MESSAGE,
     isSupportedImageName: isSupportedImageName,
     sanitizeStem: sanitizeStem,
