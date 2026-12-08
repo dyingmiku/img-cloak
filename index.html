@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>APNG 伪装与去伪装工具 v1.4</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="top-bar">
+      <h1 class="app-title">
+        APNG 伪装与去伪装工具
+        <span class="version-pill">v1.4 纯前端离线版</span>
+      </h1>
+      <div id="envHint" class="env-hint">全部图像均在浏览器本地处理，绝不上传服务器</div>
+    </header>
+
+    <main class="main-grid">
+      <!-- =============================================================== -->
+      <!-- 左侧主面板：伪装模块（生成 APNG）                               -->
+      <!-- =============================================================== -->
+      <section class="main-panel" aria-label="伪装模块">
+        <h2 class="panel-title">伪装模块 · 生成 APNG</h2>
+
+        <div class="workspace-grid">
+          <!-- 左列：表图 + 里图 -->
+          <div class="workspace-col">
+            <div class="box-block">
+              <div class="section-header">
+                <span class="section-label">表图（外层显示图）</span>
+              </div>
+              <div id="coverInputBox" class="image-box input-box" tabindex="0" role="button" aria-label="导入或拖入表图">
+                <div class="image-stage">
+                  <div class="image-placeholder">导入或拖入图片</div>
+                  <img class="image-preview" alt="表图预览" />
+                </div>
+                <div class="image-footer">
+                  <span class="image-caption"></span>
+                </div>
+              </div>
+              <input id="coverFileInput" class="visually-hidden" type="file" accept="image/*,.apng" />
+            </div>
+
+            <div class="box-block">
+              <div class="section-header">
+                <span class="section-label">里图（隐藏层 · 支持拖入文件夹批量）</span>
+                <button id="importHiddenFolderBtn" type="button" class="btn-mini" title="批量导入包含多张里图的文件夹">导入文件夹</button>
+              </div>
+              <div id="hiddenInputBox" class="image-box input-box" tabindex="0" role="button" aria-label="导入或拖入里图">
+                <div class="image-stage">
+                  <div class="image-placeholder">导入或拖入图片</div>
+                  <img class="image-preview" alt="里图预览" />
+                </div>
+                <div class="image-footer">
+                  <span class="image-caption"></span>
+                </div>
+              </div>
+              <input id="hiddenFileInput" class="visually-hidden" type="file" accept="image/*,.apng" multiple />
+              <input id="hiddenFolderInput" class="visually-hidden" type="file" webkitdirectory directory multiple />
+            </div>
+          </div>
+
+          <!-- 右列：伪装图结果预览 -->
+          <div class="workspace-col">
+            <div class="box-block tall-box">
+              <div class="section-header">
+                <span class="section-label">伪装图预览（无损原字节下载）</span>
+              </div>
+              <div id="cloakResultBox" class="image-box output-box">
+                <div class="image-stage">
+                  <div class="image-placeholder">点击“执行生成（预览）”&#10;生成后可点击下方按钮下载原图</div>
+                  <img class="image-preview" alt="伪装图结果预览" />
+                </div>
+                <div class="image-footer">
+                  <span class="image-caption"></span>
+                  <button id="downloadCloakBtn" type="button" class="btn-download">下载图片</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 左侧控制区 -->
+        <div class="control-card">
+          <div class="control-row">
+            <label class="control-label" for="resizeModeSelect">尺寸对齐（以里图为基准）：</label>
+            <select id="resizeModeSelect" class="select-input">
+              <option value="transparent_center" selected>留透明底居中</option>
+              <option value="white_center">留白底居中</option>
+              <option value="black_center">留黑底居中</option>
+              <option value="stretch_fill">拉伸铺满</option>
+            </select>
+          </div>
+
+          <div class="control-row">
+            <label class="control-label" for="noiseLevelSelect">里图 AI 对抗噪点：</label>
+            <select id="noiseLevelSelect" class="select-input" title="仅作用于里图：在 YCbCr 色度空间注入高频棋盘格 + 受控高斯微扰，保护 Alpha 且不影响表图">
+              <option value="off">关闭</option>
+              <option value="light" selected>轻度</option>
+              <option value="medium">中度</option>
+              <option value="strong">强力</option>
+            </select>
+            <label class="checkbox-label" title="仅作用于里图：0.5%~1.2% 微幅裁切还原 + ±1%~2% 伽马/对比度微调，打破感知哈希查重">
+              <input id="phashPerturbCheck" type="checkbox" checked />
+              <span>抗相似图查重 (pHash 扰动)</span>
+            </label>
+          </div>
+
+          <div class="control-row">
+            <label class="checkbox-label" title="仅作用于里图：随机微调 48~96 个不透明像素 RGB (±1)，确保每次生成的 MD5/SHA256 唯一">
+              <input id="hashPerturbCheck" type="checkbox" checked />
+              <span>随机哈希扰动</span>
+            </label>
+            <label class="control-label" for="randomSeedInput">随机种子：</label>
+            <input id="randomSeedInput" type="text" class="text-input" placeholder="留空则每次系统真随机；填入字符/数字可固定复现" />
+          </div>
+
+          <div class="control-row">
+            <label class="control-label" for="batchExportDirDisplay">批量导出目录：</label>
+            <input id="batchExportDirDisplay" type="text" class="text-input" readonly placeholder="未选择目录时，批量处理将自动打包为 .zip 下载" />
+            <button id="chooseBatchExportDirBtn" type="button" class="btn-secondary">选择目录</button>
+            <button id="clearBatchExportDirBtn" type="button" class="btn-secondary">清空</button>
+          </div>
+
+          <button id="generateBtn" type="button" class="btn-primary">执行生成（预览）</button>
+
+          <div id="cloakStatusBar" class="status-bar" data-level="info">就绪：请导入表图与里图（支持单组或批量文件夹）。</div>
+        </div>
+      </section>
+
+      <!-- =============================================================== -->
+      <!-- 右侧主面板：去伪装模块（解析 APNG）                             -->
+      <!-- =============================================================== -->
+      <section class="main-panel" aria-label="去伪装模块">
+        <h2 class="panel-title">去伪装模块 · 解析 APNG</h2>
+
+        <div class="workspace-grid">
+          <!-- 左列：伪装图输入 -->
+          <div class="workspace-col">
+            <div class="box-block tall-box">
+              <div class="section-header">
+                <span class="section-label">伪装图（单图即时解析 / 拖入文件夹静默批量）</span>
+                <button id="importUncloakFolderBtn" type="button" class="btn-mini" title="选择包含多张伪装图的文件夹，静默批量提取里图">批量提取文件夹</button>
+              </div>
+              <div id="uncloakInputBox" class="image-box input-box" tabindex="0" role="button" aria-label="导入或拖入伪装图">
+                <div class="image-stage">
+                  <div class="image-placeholder">导入或拖入图片</div>
+                  <img class="image-preview" alt="待解析伪装图预览" />
+                </div>
+                <div class="image-footer">
+                  <span class="image-caption"></span>
+                </div>
+              </div>
+              <input id="uncloakFileInput" class="visually-hidden" type="file" accept="image/*,.apng" multiple />
+              <input id="uncloakFolderInput" class="visually-hidden" type="file" webkitdirectory directory multiple />
+            </div>
+          </div>
+
+          <!-- 右列：解析表图 + 解析里图 -->
+          <div class="workspace-col">
+            <div class="box-block">
+              <div class="section-header">
+                <span class="section-label">解析表图（无损原字节下载）</span>
+              </div>
+              <div id="coverOutputBox" class="image-box output-box">
+                <div class="image-stage">
+                  <div class="image-placeholder">解析出的表图将显示在此&#10;（支持直接下载无损原图）</div>
+                  <img class="image-preview" alt="解析表图预览" />
+                </div>
+                <div class="image-footer">
+                  <span class="image-caption"></span>
+                  <button id="downloadCoverBtn" type="button" class="btn-download">下载图片</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="box-block">
+              <div class="section-header">
+                <span class="section-label">解析里图（无损原字节下载）</span>
+              </div>
+              <div id="hiddenOutputBox" class="image-box output-box">
+                <div class="image-stage">
+                  <div class="image-placeholder">解析出的里图将显示在此&#10;（支持直接下载无损原图）</div>
+                  <img class="image-preview" alt="解析里图预览" />
+                </div>
+                <div class="image-footer">
+                  <span class="image-caption"></span>
+                  <button id="downloadHiddenBtn" type="button" class="btn-download">下载图片</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 右侧控制区 -->
+        <div class="control-card">
+          <div class="control-row">
+            <label class="control-label" for="uncloakSaveDirDisplay">保存路径：</label>
+            <input id="uncloakSaveDirDisplay" type="text" class="text-input" readonly placeholder="设置保存目录后可勾选自动保存；未选目录时批量将打包 .zip 下载" />
+            <button id="chooseUncloakSaveDirBtn" type="button" class="btn-secondary">选择目录</button>
+            <button id="clearUncloakSaveDirBtn" type="button" class="btn-secondary">清空</button>
+          </div>
+
+          <div class="control-row">
+            <label class="control-label" for="namingRuleSelect">命名规则：</label>
+            <select id="namingRuleSelect" class="select-input">
+              <option value="datetime" selected>精确日期时间命名 (YYYY.MM.DD_HHMMSS.png)</option>
+              <option value="source_suffix">源文件加下划线和英文后缀 (原名_hidden.png)</option>
+            </select>
+            <label id="autoSaveLabel" class="checkbox-label is-disabled" title="需先在安全上下文中选择保存路径方可勾选；单图解析成功后自动无覆盖保存里图">
+              <input id="autoSaveHiddenCheck" type="checkbox" disabled />
+              <span>自动保存里图</span>
+            </label>
+          </div>
+
+          <div id="uncloakStatusBar" class="status-bar" data-level="info">就绪：拖入或点击导入单张图片立即解析，拖入文件夹静默批量提取。</div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- 全部使用本地传统 defer 脚本（禁止 type="module"，确保 file:// 双击零报错） -->
+  <script defer src="libs/pako.min.js" data-worker-bundle="pako"></script>
+  <script defer src="libs/jszip.min.js"></script>
+  <script defer src="js/png-codec.js" data-worker-bundle="png-codec"></script>
+  <script defer src="js/hidden-protector.js" data-worker-bundle="hidden-protector"></script>
+  <script defer src="js/apng-engine.js" data-worker-bundle="apng-engine"></script>
+  <script defer src="js/app.js"></script>
+</body>
+</html>
