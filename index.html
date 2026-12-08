@@ -13,7 +13,7 @@
         APNG 伪装与去伪装工具
         <span class="version-pill">v1.4.2 纯前端离线版</span>
       </h1>
-      <div id="envHint" class="env-hint">全部图像均在浏览器本地处理，绝不上传服务器</div>
+      <div id="envHint" class="env-hint">全部图像均在浏览器本地处理</div>
     </header>
 
     <main class="main-grid">
@@ -28,7 +28,7 @@
           <div class="workspace-col">
             <div class="box-block">
               <div class="section-header">
-                <span class="section-label">表图（外层显示图）</span>
+                <span class="section-label">表图（请定期更换表图，长期使用同一表图伪装r18图会导致使用该表图就发不出）</span>
               </div>
               <div id="coverInputBox" class="image-box input-box" tabindex="0" role="button" aria-label="导入或拖入表图">
                 <div class="image-stage">
@@ -44,7 +44,7 @@
 
             <div class="box-block">
               <div class="section-header">
-                <span class="section-label">里图（隐藏层 · 支持拖入文件夹批量）</span>
+                <span class="section-label">里图（支持拖入文件夹批量处理）</span>
                 <button id="importHiddenFolderBtn" type="button" class="btn-mini" title="批量导入包含多张里图的文件夹">导入文件夹</button>
               </div>
               <div id="hiddenInputBox" class="image-box input-box" tabindex="0" role="button" aria-label="导入或拖入里图">
@@ -65,7 +65,7 @@
           <div class="workspace-col">
             <div class="box-block tall-box">
               <div class="section-header">
-                <span class="section-label">伪装图预览（无损原字节下载）</span>
+                <span class="section-label">伪装图预览（网页端渲染方式可能会导致显示里图，保存本地及上传qq则正常）</span>
               </div>
               <div id="cloakResultBox" class="image-box output-box">
                 <div class="image-stage">
@@ -99,7 +99,7 @@
               <option value="off">关闭</option>
               <option value="light" selected>轻度</option>
               <option value="medium">中度</option>
-              <option value="strong">强力</option>
+              <option value="strong">重度</option>
             </select>
             <label class="checkbox-label" title="仅作用于里图：0.5%~1.2% 微幅裁切还原 + ±1%~2% 伽马/对比度微调，打破感知哈希查重">
               <input id="phashPerturbCheck" type="checkbox" checked />
@@ -161,7 +161,7 @@
           <div class="workspace-col">
             <div class="box-block">
               <div class="section-header">
-                <span class="section-label">解析表图（无损原字节下载）</span>
+                <span class="section-label">解析表图</span>
               </div>
               <div id="coverOutputBox" class="image-box output-box">
                 <div class="image-stage">
@@ -177,7 +177,7 @@
 
             <div class="box-block">
               <div class="section-header">
-                <span class="section-label">解析里图（无损原字节下载）</span>
+                <span class="section-label">解析里图</span>
               </div>
               <div id="hiddenOutputBox" class="image-box output-box">
                 <div class="image-stage">
