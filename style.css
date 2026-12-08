@@ -1,5 +1,5 @@
 /* ============================================================================
- * APNG 伪装与去伪装工具 v1.5.5 - 轻二次元 / 清新樱花粉双色主题样式表
+ * APNG 伪装与去伪装工具 v1.5.6 - 轻二次元 / 清新樱花粉双色主题样式表
  *   - 左侧伪装模块：樱花粉 / 莓果粉主调 (#F472B6 -> #EC4899)
  *   - 右侧去伪装模块：清新青绿 / 天蓝主调 (#34D399 / #0EA5E9)
  *   - 100% 纯 CSS + 内联 SVG，零外部字体与 CDN 依赖
@@ -384,11 +384,11 @@ body {
   padding: 10px 10px 8px;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  justify-content: center;
+  align-items: stretch;
+  justify-content: space-between;
   gap: 6px;
-  min-height: 145px;
-  overflow: hidden;
+  min-height: 150px;
+  overflow: visible;
   transition: border-color 0.2s ease, background-color 0.2s ease, box-shadow 0.2s ease;
   user-select: none;
 }
@@ -518,6 +518,9 @@ body {
   inset: 0;
   width: 100%;
   height: 100%;
+  max-width: 100%;
+  max-height: 100%;
+  padding: 4px;
   object-fit: contain;
   object-position: center;
   display: none;
@@ -537,7 +540,11 @@ body {
 }
 
 .image-footer {
+  flex: 0 0 auto;
+  flex-shrink: 0;
   width: 100%;
+  position: relative;
+  z-index: 2;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1060,11 +1067,38 @@ button:disabled {
 }
 
 /* ==========================================================================
- * 响应式窄屏与移动端适配
+ * 响应式窄屏与移动端适配（明确稳定预览高度 + 防止 footer / 下载按钮被裁切）
  * ========================================================================== */
 @media (max-width: 1080px) {
   .main-grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .workspace-grid {
+    min-height: auto;
+  }
+
+  .box-block {
+    flex: none;
+    min-height: 0;
+  }
+
+  .image-box {
+    flex: none;
+    height: auto;
+    min-height: 0;
+    overflow: visible;
+  }
+
+  .image-stage {
+    flex: none;
+    height: 220px;
+    min-height: 220px;
+  }
+
+  .box-block.tall-box .image-stage {
+    height: 280px;
+    min-height: 280px;
   }
 }
 
@@ -1083,8 +1117,26 @@ button:disabled {
     min-height: auto;
   }
 
+  .image-stage {
+    flex: none;
+    height: 210px;
+    min-height: 210px;
+  }
+
   .box-block.tall-box .image-stage {
-    min-height: 200px;
+    height: 250px;
+    min-height: 250px;
+  }
+
+  .image-footer {
+    flex-shrink: 0;
+    padding-top: 2px;
+  }
+
+  .btn-download {
+    min-height: 30px;
+    padding: 5px 14px;
+    font-size: 12.5px;
   }
 
   .summary-badge {

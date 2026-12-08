@@ -1,5 +1,5 @@
 /* ============================================================================
- * APNG 伪装与去伪装工具 v1.5.5 - 前端交互与工作流控制器
+ * APNG 伪装与去伪装工具 v1.5.6 - 前端交互与工作流控制器
  * 特点：
  *   - 传统 IIFE 封装（无 ES module，file:// 双击零报错）
  *   - Blob Web Worker（单文件版与 https 版自动启用）+ 失败平滑降级为主线程异步分片
@@ -117,22 +117,27 @@
   }
 
   /**
-   * 采样表图四条外边缘像素（外圈 1~2px），根据透明 / 近白 / 近黑占比自动选择最佳居中底色，
-   * 与 Python ImagePreprocessor.detect_auto_resize_mode 保持 1:1 一致。
+   * 全色域自适应表图边缘吸色（采样外圈 1~2px 像素），与 Python ImagePreprocessor.detect_auto_bg_color 1:1 一致：
+   *   - 透明像素（Alpha < 200）占比 >= 60% → 返回透明底 { r:0, g:0, b:0, a:0 }
+   *   - 否则 16 阶量化定位主色桶种子，在 RGB 容差（单通道 <= 24 且欧氏距离 <= 32）内聚类：
+   *     若主色簇占全部边缘像素 >= 65%，返回平均 RGB 作为精确画布填充色 { r, g, b, a:255 }
+   *   - 杂色边缘回退透明底 { r:0, g:0, b:0, a:0 }
    */
-  function detectAutoResizeMode(coverDecoded) {
+  function detectAutoBgColor(coverDecoded) {
     const w = coverDecoded.width;
     const h = coverDecoded.height;
     const data = coverDecoded.data;
     if (!w || !h || !data) {
-      return "transparent_center";
+      return { r: 0, g: 0, b: 0, a: 0 };
     }
 
     const ring = w >= 4 && h >= 4 ? 2 : 1;
     let total = 0;
     let transparentCount = 0;
-    let whiteCount = 0;
-    let blackCount = 0;
+    const opaqueR = [];
+    const opaqueG = [];
+    const opaqueB = [];
+    const binCounts = new Uint32Array(4096);
 
     for (let y = 0; y < h; y++) {
       const isYEdge = y < ring || y >= h - ring;
@@ -150,38 +155,94 @@
         const r = data[idx];
         const g = data[idx + 1];
         const b = data[idx + 2];
-        const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-        const cmax = r > g ? (r > b ? r : b) : g > b ? g : b;
-        const cmin = r < g ? (r < b ? r : b) : g < b ? g : b;
-        const spread = cmax - cmin;
-        if (lum >= 235 && cmin >= 220 && spread <= 35) {
-          whiteCount++;
-        } else if (lum <= 28 && cmax <= 40 && spread <= 35) {
-          blackCount++;
-        }
+        opaqueR.push(r);
+        opaqueG.push(g);
+        opaqueB.push(b);
+        const bin = ((r >> 4) << 8) | ((g >> 4) << 4) | (b >> 4);
+        binCounts[bin]++;
       }
     }
 
-    if (total === 0) return "transparent_center";
-    const tRatio = transparentCount / total;
-    const wRatio = whiteCount / total;
-    const bRatio = blackCount / total;
+    if (total === 0 || transparentCount / total >= 0.6) {
+      return { r: 0, g: 0, b: 0, a: 0 };
+    }
 
-    if (tRatio >= 0.25 && tRatio >= wRatio && tRatio >= bRatio) {
-      return "transparent_center";
+    const opaqueLen = opaqueR.length;
+    if (opaqueLen === 0) {
+      return { r: 0, g: 0, b: 0, a: 0 };
     }
-    if (wRatio >= 0.4 || bRatio >= 0.4) {
-      return wRatio >= bRatio ? "white_center" : "black_center";
+
+    // Pass 1: 寻找像素最多的 16×16×16 颜色桶并计算种子均值
+    let bestBin = 0;
+    let bestCount = 0;
+    for (let b = 0; b < 4096; b++) {
+      if (binCounts[b] > bestCount) {
+        bestCount = binCounts[b];
+        bestBin = b;
+      }
     }
-    return "transparent_center";
+
+    let seedSumR = 0;
+    let seedSumG = 0;
+    let seedSumB = 0;
+    let seedCount = 0;
+    for (let i = 0; i < opaqueLen; i++) {
+      const r = opaqueR[i];
+      const g = opaqueG[i];
+      const b = opaqueB[i];
+      const bin = ((r >> 4) << 8) | ((g >> 4) << 4) | (b >> 4);
+      if (bin === bestBin) {
+        seedSumR += r;
+        seedSumG += g;
+        seedSumB += b;
+        seedCount++;
+      }
+    }
+
+    if (seedCount === 0) {
+      return { r: 0, g: 0, b: 0, a: 0 };
+    }
+
+    const seedR = seedSumR / seedCount;
+    const seedG = seedSumG / seedCount;
+    const seedB = seedSumB / seedCount;
+
+    // Pass 2: 跨越量化边界的精确 RGB 容差聚类
+    let clusterSumR = 0;
+    let clusterSumG = 0;
+    let clusterSumB = 0;
+    let clusterCount = 0;
+    for (let i = 0; i < opaqueLen; i++) {
+      const dr = Math.abs(opaqueR[i] - seedR);
+      const dg = Math.abs(opaqueG[i] - seedG);
+      const db = Math.abs(opaqueB[i] - seedB);
+      const maxD = dr > dg ? (dr > db ? dr : db) : dg > db ? dg : db;
+      if (maxD <= 24.0 && dr * dr + dg * dg + db * db <= 1024.0) {
+        clusterSumR += opaqueR[i];
+        clusterSumG += opaqueG[i];
+        clusterSumB += opaqueB[i];
+        clusterCount++;
+      }
+    }
+
+    if (clusterCount > 0 && clusterCount / total >= 0.65) {
+      return {
+        r: Math.max(0, Math.min(255, Math.round(clusterSumR / clusterCount))),
+        g: Math.max(0, Math.min(255, Math.round(clusterSumG / clusterCount))),
+        b: Math.max(0, Math.min(255, Math.round(clusterSumB / clusterCount))),
+        a: 255,
+      };
+    }
+
+    return { r: 0, g: 0, b: 0, a: 0 };
   }
 
   NS.ResizeHelper = {
-    detectAutoResizeMode: detectAutoResizeMode,
+    detectAutoBgColor: detectAutoBgColor,
   };
 
   /**
-   * 1:1 复刻 Python ImagePreprocessor.align_cover_to_hidden 的对齐策略（含自动边缘底色匹配，以里图尺寸为基准）。
+   * 1:1 复刻 Python ImagePreprocessor.align_cover_to_hidden 的对齐策略（含全色域自动边缘吸色，以里图尺寸为基准）。
    * 尺寸完全一致时直接返回原无损 RGBA 拷贝；尺寸不一致时使用高质量平滑缩放 Canvas。
    */
   function alignCoverRgbaToTarget(coverDecoded, targetW, targetH, resizeMode) {
@@ -190,9 +251,6 @@
     if (cw === targetW && ch === targetH) {
       return new Uint8Array(coverDecoded.data);
     }
-
-    const effectiveMode =
-      resizeMode === "auto" ? detectAutoResizeMode(coverDecoded) : resizeMode;
 
     // 先将无损 cover RGBA 绘入源 Canvas
     const srcCanvas = document.createElement("canvas");
@@ -213,26 +271,37 @@
     dstCtx.imageSmoothingEnabled = true;
     dstCtx.imageSmoothingQuality = "high";
 
-    if (effectiveMode === "white_center") {
+    if (resizeMode === "stretch_fill") {
+      dstCtx.clearRect(0, 0, targetW, targetH);
+      dstCtx.drawImage(srcCanvas, 0, 0, targetW, targetH);
+      const outStretch = dstCtx.getImageData(0, 0, targetW, targetH);
+      return new Uint8Array(outStretch.data.buffer);
+    }
+
+    if (resizeMode === "auto") {
+      const bg = detectAutoBgColor(coverDecoded);
+      if (bg.a === 0) {
+        dstCtx.clearRect(0, 0, targetW, targetH);
+      } else {
+        dstCtx.fillStyle = "rgb(" + bg.r + "," + bg.g + "," + bg.b + ")";
+        dstCtx.fillRect(0, 0, targetW, targetH);
+      }
+    } else if (resizeMode === "white_center") {
       dstCtx.fillStyle = "#FFFFFF";
       dstCtx.fillRect(0, 0, targetW, targetH);
-    } else if (effectiveMode === "black_center") {
+    } else if (resizeMode === "black_center") {
       dstCtx.fillStyle = "#000000";
       dstCtx.fillRect(0, 0, targetW, targetH);
     } else {
       dstCtx.clearRect(0, 0, targetW, targetH);
     }
 
-    if (effectiveMode === "stretch_fill") {
-      dstCtx.drawImage(srcCanvas, 0, 0, targetW, targetH);
-    } else {
-      const scale = Math.min(targetW / cw, targetH / ch);
-      const newW = Math.max(1, Math.round(cw * scale));
-      const newH = Math.max(1, Math.round(ch * scale));
-      const offsetX = Math.floor((targetW - newW) / 2);
-      const offsetY = Math.floor((targetH - newH) / 2);
-      dstCtx.drawImage(srcCanvas, 0, 0, cw, ch, offsetX, offsetY, newW, newH);
-    }
+    const scale = Math.min(targetW / cw, targetH / ch);
+    const newW = Math.max(1, Math.round(cw * scale));
+    const newH = Math.max(1, Math.round(ch * scale));
+    const offsetX = Math.floor((targetW - newW) / 2);
+    const offsetY = Math.floor((targetH - newH) / 2);
+    dstCtx.drawImage(srcCanvas, 0, 0, cw, ch, offsetX, offsetY, newW, newH);
 
     const outData = dstCtx.getImageData(0, 0, targetW, targetH);
     return new Uint8Array(outData.data.buffer);
