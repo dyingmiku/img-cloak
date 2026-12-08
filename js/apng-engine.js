@@ -1,6 +1,6 @@
 /* ============================================================================
- * APNG Cloak Tool v1.5.4 - Pure JS APNG Synthesis & Uncloak Engine
- * 100% binary-aligned with apng_cloak_v1.5.4.py:
+ * APNG Cloak Tool v1.5.5 - Pure JS APNG Synthesis & Uncloak Engine
+ * 100% binary-aligned with apng_cloak_v1.5.5.py:
  *   IHDR -> sRGB(0) -> gAMA(45455) -> pHYs(2664,2664,1) ->
  *   tEXt(Comment\0IDAT + 128KiB) -> acTL(off=131179, num_frames=2, num_plays=0) ->
  *   IDAT(Clean/Hinted Cover) -> fcTL(W×H,10/100,0,0)+fdAT(Protected Hidden) ->
@@ -593,7 +593,7 @@
   }
 
   NS.ApngEngine = {
-    VERSION: "1.5.4",
+    VERSION: "1.5.5",
     NOT_CLOAKED_MESSAGE: NOT_CLOAKED_MESSAGE,
     isSupportedImageName: isSupportedImageName,
     sanitizeStem: sanitizeStem,

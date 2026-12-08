@@ -3,15 +3,28 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>APNG 伪装与去伪装工具 v1.5.4</title>
-  <link rel="stylesheet" href="style.css?v=1.5.4" />
+  <title>APNG 伪装与去伪装工具 v1.5.5</title>
+  <link rel="stylesheet" href="style.css?v=1.5.5" />
 </head>
 <body>
   <div class="app-shell">
     <header class="top-bar">
       <h1 class="app-title">
-        APNG 伪装与去伪装工具
-        <span class="version-pill">v1.5.4 纯前端离线版</span>
+        <span class="brand-emblem" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none">
+            <defs>
+              <linearGradient id="brandGrad" x1="0" y1="0" x2="24" y2="24" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#F472B6" />
+                <stop offset="100%" stop-color="#EC4899" />
+              </linearGradient>
+            </defs>
+            <rect x="2.5" y="5.5" width="13.5" height="13.5" rx="3.5" fill="url(#brandGrad)" opacity="0.22" stroke="url(#brandGrad)" stroke-width="1.6" />
+            <rect x="7.5" y="2.5" width="13.5" height="13.5" rx="3.5" fill="#FFFFFF" stroke="url(#brandGrad)" stroke-width="1.7" />
+            <path d="M14.25 5.4l.82 2.13 2.13.82-2.13.82-.82 2.13-.82-2.13-2.13-.82 2.13-.82.82-2.13z" fill="url(#brandGrad)" />
+          </svg>
+        </span>
+        <span>APNG 伪装与去伪装工具</span>
+        <span class="version-pill">v1.5.5 纯前端离线版</span>
       </h1>
       <div class="top-bar-right">
         <div id="envHint" class="env-hint">全部图像均在浏览器本地处理</div>
@@ -32,10 +45,13 @@
 
     <main class="main-grid">
       <!-- =============================================================== -->
-      <!-- 左侧主面板：伪装模块（生成 APNG）                               -->
+      <!-- 左侧主面板：伪装模块（樱花粉 / 莓果粉主调）                     -->
       <!-- =============================================================== -->
-      <section class="main-panel" aria-label="伪装模块">
-        <h2 class="panel-title">伪装模块 · 生成 APNG</h2>
+      <section class="main-panel panel-cloak" aria-label="伪装模块">
+        <h2 class="panel-title">
+          <span class="panel-accent-bar" aria-hidden="true"></span>
+          <span>伪装模块 · 生成 APNG</span>
+        </h2>
 
         <div class="workspace-grid">
           <!-- 左列：表图 + 里图 -->
@@ -52,7 +68,16 @@
               </div>
               <div id="coverInputBox" class="image-box input-box" tabindex="0" role="button" aria-label="导入或拖入表图">
                 <div class="image-stage">
-                  <div class="image-placeholder">导入或拖入图片</div>
+                  <div class="placeholder-stack">
+                    <span class="placeholder-icon" aria-hidden="true">
+                      <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                        <rect x="3" y="4" width="18" height="16" rx="3" />
+                        <circle cx="8.5" cy="9.5" r="1.5" />
+                        <path d="M21 15l-4.5-4.5L9 18" />
+                      </svg>
+                    </span>
+                    <div class="image-placeholder">导入或拖入图片</div>
+                  </div>
                   <img class="image-preview" alt="表图预览" />
                 </div>
                 <div class="image-footer">
@@ -71,11 +96,25 @@
                     <span class="help-popover" role="tooltip">支持多选图片或直接拖入文件夹批量处理</span>
                   </span>
                 </div>
-                <button id="importHiddenFolderBtn" type="button" class="btn-mini" title="批量导入包含多张里图的文件夹">导入文件夹</button>
+                <button id="importHiddenFolderBtn" type="button" class="btn-mini" title="批量导入包含多张里图的文件夹">
+                  <svg class="btn-icon" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M2 4.5A1.5 1.5 0 0 1 3.5 3H6l1.5 1.5h5A1.5 1.5 0 0 1 14 6v5.5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5v-7Z" />
+                  </svg>
+                  <span>导入文件夹</span>
+                </button>
               </div>
               <div id="hiddenInputBox" class="image-box input-box" tabindex="0" role="button" aria-label="导入或拖入里图">
                 <div class="image-stage">
-                  <div class="image-placeholder">导入或拖入图片</div>
+                  <div class="placeholder-stack">
+                    <span class="placeholder-icon" aria-hidden="true">
+                      <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M12 16V6" />
+                        <path d="M8.5 9.5L12 6l3.5 3.5" />
+                        <path d="M4 15.5V17a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3v-1.5" />
+                      </svg>
+                    </span>
+                    <div class="image-placeholder">导入或拖入图片</div>
+                  </div>
                   <img class="image-preview" alt="里图预览" />
                 </div>
                 <div class="image-footer">
@@ -101,12 +140,28 @@
               </div>
               <div id="cloakResultBox" class="image-box output-box">
                 <div class="image-stage">
-                  <div class="image-placeholder">点击“执行生成（预览）”&#10;生成后可点击下方按钮下载原图</div>
+                  <div class="placeholder-stack">
+                    <span class="placeholder-icon" aria-hidden="true">
+                      <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M12 3l1.7 4.3L18 9l-4.3 1.7L12 15l-1.7-4.3L6 9l4.3-1.7L12 3z" />
+                        <path d="M19 15l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8.8-2z" />
+                        <path d="M5 16l.6 1.4L7 18l-1.4.6L5 20l-.6-1.4L3 18l1.4-.6L5 16z" />
+                      </svg>
+                    </span>
+                    <div class="image-placeholder">点击“执行生成（预览）”&#10;生成后可点击下方按钮下载原图</div>
+                  </div>
                   <img class="image-preview" alt="伪装图结果预览" />
                 </div>
                 <div class="image-footer">
                   <span class="image-caption"></span>
-                  <button id="downloadCloakBtn" type="button" class="btn-download">下载图片</button>
+                  <button id="downloadCloakBtn" type="button" class="btn-download">
+                    <svg class="btn-icon" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M8 2.5v7.5" />
+                      <path d="M5 7.5L8 10.5l3-3" />
+                      <path d="M2.5 12.5h11" />
+                    </svg>
+                    <span>下载图片</span>
+                  </button>
                 </div>
               </div>
             </div>
@@ -115,6 +170,9 @@
 
         <!-- 左侧控制区 -->
         <div class="control-card">
+          <!-- 直出默认参数提示条 -->
+          <div class="default-hint-bar">✨ 默认即为推荐配置，可直接去生成</div>
+
           <!-- 1. 尺寸对齐 -->
           <div class="control-row">
             <label class="control-label" for="resizeModeSelect">尺寸对齐：</label>
@@ -127,13 +185,14 @@
             </select>
           </div>
 
-          <!-- 2. 表图提示图层（统一卡片头部：复选框 + 名称 + ? + 状态摘要 + 展开/收起按钮，默认勾选且折叠） -->
+          <!-- 2. 表图提示图层（胶囊滑动总开关 + 状态摘要 + 独立展开/收起按钮） -->
           <div class="sub-card" id="coverHintCard">
             <div class="sub-card-header">
               <div class="sub-card-title-group">
-                <label class="checkbox-label">
+                <label class="toggle-switch">
                   <input id="coverHintCheck" type="checkbox" checked />
-                  <span>表图提示图层</span>
+                  <span class="toggle-track" aria-hidden="true"></span>
+                  <span class="toggle-label-text">表图提示图层</span>
                 </label>
                 <span class="help-tip">
                   <button type="button" class="help-badge" aria-label="提示图层说明">?</button>
@@ -162,13 +221,14 @@
             </div>
           </div>
 
-          <!-- 3. 里图防检测保护（统一卡片头部：复选框 + 名称 + ? + 状态摘要 + 展开/收起按钮，默认勾选且折叠） -->
+          <!-- 3. 里图防检测保护（胶囊滑动总开关 + 状态摘要 + 独立展开/收起按钮） -->
           <div class="sub-card" id="protectionCard">
             <div class="sub-card-header">
               <div class="sub-card-title-group">
-                <label class="checkbox-label">
+                <label class="toggle-switch">
                   <input id="protectionMasterCheck" type="checkbox" checked />
-                  <span>里图防检测保护</span>
+                  <span class="toggle-track" aria-hidden="true"></span>
+                  <span class="toggle-label-text">里图防检测保护</span>
                 </label>
                 <span class="help-tip">
                   <button type="button" class="help-badge" aria-label="防检测保护说明">?</button>
@@ -211,17 +271,26 @@
             <button id="clearBatchExportDirBtn" type="button" class="btn-secondary">清空</button>
           </div>
 
-          <button id="generateBtn" type="button" class="btn-primary">执行生成（预览）</button>
+          <button id="generateBtn" type="button" class="btn-primary">
+            <svg class="btn-icon" viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M8 2l1.2 3.3L12.5 6.5l-3.3 1.2L8 11 6.8 7.7 3.5 6.5l3.3-1.2L8 2z" />
+              <path d="M12.5 11l.5 1.5 1.5.5-1.5.5-.5 1.5-.5-1.5-1.5-.5 1.5-.5.5-1.5z" />
+            </svg>
+            <span>执行生成（预览）</span>
+          </button>
 
           <div id="cloakStatusBar" class="status-bar" data-level="info">就绪：请导入表图与里图（支持单图、多选或文件夹）。</div>
         </div>
       </section>
 
       <!-- =============================================================== -->
-      <!-- 右侧主面板：去伪装模块（解析 APNG）                             -->
+      <!-- 右侧主面板：去伪装模块（清新青绿 / 天蓝主调）                   -->
       <!-- =============================================================== -->
-      <section class="main-panel" aria-label="去伪装模块">
-        <h2 class="panel-title">去伪装模块 · 解析 APNG</h2>
+      <section class="main-panel panel-uncloak" aria-label="去伪装模块">
+        <h2 class="panel-title">
+          <span class="panel-accent-bar" aria-hidden="true"></span>
+          <span>去伪装模块 · 解析 APNG</span>
+        </h2>
 
         <div class="workspace-grid">
           <!-- 左列：伪装图输入 -->
@@ -235,11 +304,27 @@
                     <span class="help-popover" role="tooltip">单图拖入即时解析，多选或拖入文件夹静默批量提取里图</span>
                   </span>
                 </div>
-                <button id="importUncloakFolderBtn" type="button" class="btn-mini" title="选择包含多张伪装图的文件夹，静默批量提取里图">批量提取文件夹</button>
+                <button id="importUncloakFolderBtn" type="button" class="btn-mini" title="选择包含多张伪装图的文件夹，静默批量提取里图">
+                  <svg class="btn-icon" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M2 4.5A1.5 1.5 0 0 1 3.5 3H6l1.5 1.5h5A1.5 1.5 0 0 1 14 6v5.5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5v-7Z" />
+                  </svg>
+                  <span>批量提取文件夹</span>
+                </button>
               </div>
               <div id="uncloakInputBox" class="image-box input-box" tabindex="0" role="button" aria-label="导入或拖入伪装图">
                 <div class="image-stage">
-                  <div class="image-placeholder">导入或拖入图片</div>
+                  <div class="placeholder-stack">
+                    <span class="placeholder-icon" aria-hidden="true">
+                      <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M4 8V6a2 2 0 0 1 2-2h2" />
+                        <path d="M16 4h2a2 2 0 0 1 2 2v2" />
+                        <path d="M20 16v2a2 2 0 0 1-2 2h-2" />
+                        <path d="M8 20H6a2 2 0 0 1-2-2v-2" />
+                        <rect x="8" y="8" width="8" height="8" rx="1.8" />
+                      </svg>
+                    </span>
+                    <div class="image-placeholder">导入或拖入图片</div>
+                  </div>
                   <img class="image-preview" alt="待解析伪装图预览" />
                 </div>
                 <div class="image-footer">
@@ -259,12 +344,28 @@
               </div>
               <div id="coverOutputBox" class="image-box output-box">
                 <div class="image-stage">
-                  <div class="image-placeholder">解析出的表图将显示在此&#10;（支持直接下载无损原图）</div>
+                  <div class="placeholder-stack">
+                    <span class="placeholder-icon" aria-hidden="true">
+                      <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                        <rect x="3" y="4" width="18" height="16" rx="3" />
+                        <circle cx="8.5" cy="9.5" r="1.5" />
+                        <path d="M21 15l-4.5-4.5L9 18" />
+                      </svg>
+                    </span>
+                    <div class="image-placeholder">解析出的表图将显示在此&#10;（支持直接下载无损原图）</div>
+                  </div>
                   <img class="image-preview" alt="解析表图预览" />
                 </div>
                 <div class="image-footer">
                   <span class="image-caption"></span>
-                  <button id="downloadCoverBtn" type="button" class="btn-download">下载图片</button>
+                  <button id="downloadCoverBtn" type="button" class="btn-download">
+                    <svg class="btn-icon" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M8 2.5v7.5" />
+                      <path d="M5 7.5L8 10.5l3-3" />
+                      <path d="M2.5 12.5h11" />
+                    </svg>
+                    <span>下载图片</span>
+                  </button>
                 </div>
               </div>
             </div>
@@ -275,12 +376,27 @@
               </div>
               <div id="hiddenOutputBox" class="image-box output-box">
                 <div class="image-stage">
-                  <div class="image-placeholder">解析出的里图将显示在此&#10;（支持直接下载无损原图）</div>
+                  <div class="placeholder-stack">
+                    <span class="placeholder-icon" aria-hidden="true">
+                      <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M2 12s3.8-6.5 10-6.5S22 12 22 12s-3.8 6.5-10 6.5S2 12 2 12z" />
+                        <circle cx="12" cy="12" r="2.8" />
+                      </svg>
+                    </span>
+                    <div class="image-placeholder">解析出的里图将显示在此&#10;（支持直接下载无损原图）</div>
+                  </div>
                   <img class="image-preview" alt="解析里图预览" />
                 </div>
                 <div class="image-footer">
                   <span class="image-caption"></span>
-                  <button id="downloadHiddenBtn" type="button" class="btn-download">下载图片</button>
+                  <button id="downloadHiddenBtn" type="button" class="btn-download">
+                    <svg class="btn-icon" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M8 2.5v7.5" />
+                      <path d="M5 7.5L8 10.5l3-3" />
+                      <path d="M2.5 12.5h11" />
+                    </svg>
+                    <span>下载图片</span>
+                  </button>
                 </div>
               </div>
             </div>
@@ -314,12 +430,12 @@
     </main>
   </div>
 
-  <!-- 全部使用本地传统 defer 脚本（禁止 type="module"，确保 file:// 双击零报错；附加 ?v=1.5.4 防缓存） -->
-  <script defer src="libs/pako.min.js?v=1.5.4" data-worker-bundle="pako"></script>
-  <script defer src="libs/jszip.min.js?v=1.5.4"></script>
-  <script defer src="js/png-codec.js?v=1.5.4" data-worker-bundle="png-codec"></script>
-  <script defer src="js/hidden-protector.js?v=1.5.4" data-worker-bundle="hidden-protector"></script>
-  <script defer src="js/apng-engine.js?v=1.5.4" data-worker-bundle="apng-engine"></script>
-  <script defer src="js/app.js?v=1.5.4"></script>
+  <!-- 全部使用本地传统 defer 脚本（禁止 type="module"，确保 file:// 双击零报错；附加 ?v=1.5.5 防缓存） -->
+  <script defer src="libs/pako.min.js?v=1.5.5" data-worker-bundle="pako"></script>
+  <script defer src="libs/jszip.min.js?v=1.5.5"></script>
+  <script defer src="js/png-codec.js?v=1.5.5" data-worker-bundle="png-codec"></script>
+  <script defer src="js/hidden-protector.js?v=1.5.5" data-worker-bundle="hidden-protector"></script>
+  <script defer src="js/apng-engine.js?v=1.5.5" data-worker-bundle="apng-engine"></script>
+  <script defer src="js/app.js?v=1.5.5"></script>
 </body>
 </html>
