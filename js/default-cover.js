@@ -1,5 +1,5 @@
 /* ============================================================================
- * APNG Cloak Tool v1.4.1 - Embedded Default Cover (maskimg.png)
+ * APNG Cloak Tool v1.4.2 - Embedded Default Cover (maskimg.png)
  * Auto-generated Base64 Data URL for zero-CORS file:// & standalone offline use.
  * ============================================================================ */
 (function (root) {

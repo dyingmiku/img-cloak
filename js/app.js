@@ -1,5 +1,5 @@
 /* ============================================================================
- * APNG 伪装与去伪装工具 v1.4.1 - 前端交互与工作流控制器
+ * APNG 伪装与去伪装工具 v1.4.2 - 前端交互与工作流控制器
  * 特点：
  *   - 传统 IIFE 封装（无 ES module，file:// 双击零报错）
  *   - Blob Web Worker（单文件版与 https 版自动启用）+ 失败平滑降级为主线程异步分片
@@ -611,14 +611,16 @@
       const url = URL.createObjectURL(file);
       currentUrl = url;
 
-      imgEl.onload = function () {
+      function applyLoadedCaption() {
         const w = imgEl.naturalWidth || 0;
         const h = imgEl.naturalHeight || 0;
         let text = file.name + (w && h ? "  (" + w + "×" + h + ")" : "");
         if (extraTag) text += " · " + extraTag;
         captionEl.textContent = text;
         captionEl.classList.add("visible");
-      };
+      }
+
+      imgEl.onload = applyLoadedCaption;
       imgEl.onerror = function () {
         boxEl.classList.remove("has-image");
         placeholderEl.textContent = "已选择：" + file.name;
@@ -629,6 +631,9 @@
       boxEl.classList.add("has-image");
       captionEl.textContent = file.name + (extraTag ? " · " + extraTag : "");
       captionEl.classList.add("visible");
+      if (imgEl.complete && imgEl.naturalWidth > 0) {
+        applyLoadedCaption();
+      }
     }
 
     function setFolderBatchPreview(folderName, files) {

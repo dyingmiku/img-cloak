@@ -598,7 +598,7 @@
   }
 
   NS.ApngEngine = {
-    VERSION: "1.4.1",
+    VERSION: "1.4.2",
     NOT_CLOAKED_MESSAGE: NOT_CLOAKED_MESSAGE,
     isSupportedImageName: isSupportedImageName,
     sanitizeStem: sanitizeStem,
