@@ -1,5 +1,5 @@
 /* ============================================================================
- * APNG 伪装与去伪装工具 v1.5.3 - 样式表 (视觉层级优化 + 气泡提示 + 折叠卡片)
+ * APNG 伪装与去伪装工具 v1.5.4 - 样式表 (统一卡片开关与折叠交互 + 气泡提示)
  * ============================================================================ */
 
 :root {
@@ -411,70 +411,33 @@ body {
   padding: 8px 10px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 0;
 }
 
 .sub-card-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
-.sub-card-body {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  padding-top: 6px;
-  border-top: 1px dashed #E2E8F0;
-}
-
-.sub-card-body.is-collapsed {
-  display: none;
-}
-
-/* 可折叠的里图防检测保护面板 */
-.collapse-card {
-  padding: 0;
-  gap: 0;
-}
-
-.collapse-summary {
-  list-style: none;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 8px 10px;
-  cursor: pointer;
-  user-select: none;
-  border-radius: 7px;
-  transition: background-color 0.15s ease;
-}
-
-.collapse-summary::-webkit-details-marker {
-  display: none;
-}
-
-.collapse-summary:hover {
-  background-color: #F8FAFC;
-}
-
-.collapse-title {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-main);
-  white-space: nowrap;
-}
-
-.collapse-right {
+.sub-card-title-group {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   min-width: 0;
 }
 
-.collapse-summary-badge {
+.sub-card-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin-left: auto;
+}
+
+.summary-badge {
   font-size: 11px;
   font-weight: 500;
   color: var(--primary-hover);
@@ -482,29 +445,48 @@ body {
   border: 1px solid var(--accent-blue-border);
   border-radius: 999px;
   padding: 1px 8px;
-  max-width: 240px;
+  max-width: 220px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.collapse-chevron {
-  font-size: 12px;
-  color: var(--text-muted);
-  transition: transform 0.16s ease;
-  display: inline-block;
+.summary-badge.is-off {
+  color: #64748B;
+  background-color: #F1F5F9;
+  border-color: #CBD5E1;
 }
 
-.collapse-card[open] .collapse-chevron {
-  transform: rotate(90deg);
+.btn-toggle {
+  background-color: #F8FAFC;
+  color: #334155;
+  border: 1px solid var(--border-input);
+  border-radius: 5px;
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
-.collapse-body {
+.btn-toggle:hover:not(:disabled) {
+  background-color: var(--accent-blue-bg);
+  border-color: #93C5FD;
+  color: var(--primary-hover);
+}
+
+.sub-card-body {
   display: flex;
   flex-direction: column;
   gap: 7px;
-  padding: 8px 10px 10px;
+  margin-top: 8px;
+  padding-top: 8px;
   border-top: 1px dashed #E2E8F0;
+}
+
+.sub-card-body.is-collapsed {
+  display: none;
 }
 
 .control-row {

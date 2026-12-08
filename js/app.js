@@ -1,5 +1,5 @@
 /* ============================================================================
- * APNG 伪装与去伪装工具 v1.5.3 - 前端交互与工作流控制器
+ * APNG 伪装与去伪装工具 v1.5.4 - 前端交互与工作流控制器
  * 特点：
  *   - 传统 IIFE 封装（无 ES module，file:// 双击零报错）
  *   - Blob Web Worker（单文件版与 https 版自动启用）+ 失败平滑降级为主线程异步分片
@@ -1217,11 +1217,16 @@
     const importHiddenFolderBtn = document.getElementById("importHiddenFolderBtn");
     const resizeModeSelect = document.getElementById("resizeModeSelect");
     const coverHintCheck = document.getElementById("coverHintCheck");
+    const coverHintSummaryEl = document.getElementById("coverHintSummary");
+    const coverHintToggleBtn = document.getElementById("coverHintToggleBtn");
     const coverHintBody = document.getElementById("coverHintBody");
     const coverHintPosSelect = document.getElementById("coverHintPosSelect");
     const coverHintFontSizeInput = document.getElementById("coverHintFontSizeInput");
     const coverHintTextInput = document.getElementById("coverHintTextInput");
+    const protectionMasterCheck = document.getElementById("protectionMasterCheck");
     const protectionSummaryEl = document.getElementById("protectionSummary");
+    const protectionToggleBtn = document.getElementById("protectionToggleBtn");
+    const protectionBody = document.getElementById("protectionBody");
     const noiseLevelSelect = document.getElementById("noiseLevelSelect");
     const phashPerturbCheck = document.getElementById("phashPerturbCheck");
     const hashPerturbCheck = document.getElementById("hashPerturbCheck");
@@ -1238,16 +1243,10 @@
         "当前环境不支持直接写入目录，批量将自动打包 .zip 下载";
     }
 
-    function syncCoverHintControls() {
-      const checked = Boolean(coverHintCheck.checked);
-      const hintActive = Boolean(checked && !cloakState.isBusy);
-      if (coverHintBody) {
-        coverHintBody.classList.toggle("is-collapsed", !checked);
-      }
-      coverHintPosSelect.disabled = !hintActive;
-      coverHintFontSizeInput.disabled = !hintActive;
-      coverHintTextInput.disabled = !hintActive;
-    }
+    const COVER_HINT_POS_LABELS = {
+      top_center: "正中央上方",
+      bottom_left: "左下角",
+    };
 
     const NOISE_LABEL_MAP = {
       off: "关闭",
@@ -1256,8 +1255,50 @@
       strong: "重度",
     };
 
+    function bindCardCollapseToggle(toggleBtn, bodyEl) {
+      if (!toggleBtn || !bodyEl) return;
+      toggleBtn.addEventListener("click", function () {
+        const willExpand = bodyEl.classList.contains("is-collapsed");
+        bodyEl.classList.toggle("is-collapsed", !willExpand);
+        toggleBtn.setAttribute("aria-expanded", willExpand ? "true" : "false");
+        toggleBtn.textContent = willExpand ? "收起 ▾" : "展开 ▸";
+      });
+    }
+
+    function updateCoverHintSummary() {
+      if (!coverHintSummaryEl) return;
+      if (!coverHintCheck.checked) {
+        coverHintSummaryEl.textContent = "已关闭";
+        coverHintSummaryEl.classList.add("is-off");
+        return;
+      }
+      const lines = parseCoverHintLines(coverHintTextInput.value);
+      if (lines.length === 0) {
+        coverHintSummaryEl.textContent = "文案为空";
+        coverHintSummaryEl.classList.add("is-off");
+        return;
+      }
+      const posLabel = COVER_HINT_POS_LABELS[coverHintPosSelect.value] || "正中央上方";
+      const sizeVal = clampCoverHintFontSize(coverHintFontSizeInput.value);
+      coverHintSummaryEl.textContent = posLabel + " · 字号 " + sizeVal;
+      coverHintSummaryEl.classList.remove("is-off");
+    }
+
+    function syncCoverHintControls() {
+      const hintActive = Boolean(coverHintCheck.checked && !cloakState.isBusy);
+      coverHintPosSelect.disabled = !hintActive;
+      coverHintFontSizeInput.disabled = !hintActive;
+      coverHintTextInput.disabled = !hintActive;
+      updateCoverHintSummary();
+    }
+
     function updateProtectionSummary() {
       if (!protectionSummaryEl) return;
+      if (!protectionMasterCheck.checked) {
+        protectionSummaryEl.textContent = "已关闭";
+        protectionSummaryEl.classList.add("is-off");
+        return;
+      }
       const parts = [];
       const noiseVal = noiseLevelSelect.value;
       if (noiseVal && noiseVal !== "off") {
@@ -1269,19 +1310,42 @@
       if (hashPerturbCheck.checked) {
         parts.push("随机哈希");
       }
-      protectionSummaryEl.textContent =
-        parts.length > 0 ? parts.join(" · ") : "已全部关闭";
+      if (parts.length > 0) {
+        protectionSummaryEl.textContent = parts.join(" · ");
+        protectionSummaryEl.classList.remove("is-off");
+      } else {
+        protectionSummaryEl.textContent = "无启用项";
+        protectionSummaryEl.classList.add("is-off");
+      }
     }
 
+    function syncProtectionControls() {
+      const protActive = Boolean(protectionMasterCheck.checked && !cloakState.isBusy);
+      noiseLevelSelect.disabled = !protActive;
+      phashPerturbCheck.disabled = !protActive;
+      hashPerturbCheck.disabled = !protActive;
+      updateProtectionSummary();
+    }
+
+    bindCardCollapseToggle(coverHintToggleBtn, coverHintBody);
+    bindCardCollapseToggle(protectionToggleBtn, protectionBody);
+
     coverHintCheck.addEventListener("change", syncCoverHintControls);
+    coverHintPosSelect.addEventListener("change", updateCoverHintSummary);
     coverHintFontSizeInput.addEventListener("change", function () {
       coverHintFontSizeInput.value = String(clampCoverHintFontSize(coverHintFontSizeInput.value));
+      updateCoverHintSummary();
     });
+    coverHintFontSizeInput.addEventListener("input", updateCoverHintSummary);
+    coverHintTextInput.addEventListener("input", updateCoverHintSummary);
+
+    protectionMasterCheck.addEventListener("change", syncProtectionControls);
     noiseLevelSelect.addEventListener("change", updateProtectionSummary);
     phashPerturbCheck.addEventListener("change", updateProtectionSummary);
     hashPerturbCheck.addEventListener("change", updateProtectionSummary);
+
     syncCoverHintControls();
-    updateProtectionSummary();
+    syncProtectionControls();
 
     function setCloakStatus(text, level) {
       cloakStatusBar.textContent = text;
@@ -1294,9 +1358,8 @@
       resizeModeSelect.disabled = busy;
       coverHintCheck.disabled = busy;
       syncCoverHintControls();
-      noiseLevelSelect.disabled = busy;
-      phashPerturbCheck.disabled = busy;
-      hashPerturbCheck.disabled = busy;
+      protectionMasterCheck.disabled = busy;
+      syncProtectionControls();
       importHiddenFolderBtn.disabled = busy;
       if (SUPPORTS_DIR_PICKER) {
         chooseBatchExportDirBtn.disabled = busy;
@@ -1425,6 +1488,13 @@
     }
 
     function getCurrentProtectionOptions() {
+      if (!protectionMasterCheck.checked) {
+        return {
+          noiseLevel: "off",
+          enablePhashPerturb: false,
+          enableHashPerturb: false,
+        };
+      }
       return {
         noiseLevel: noiseLevelSelect.value,
         enablePhashPerturb: phashPerturbCheck.checked,
