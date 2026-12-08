@@ -1,5 +1,5 @@
 /* ============================================================================
- * APNG 伪装与去伪装工具 v1.4 - 前端交互与工作流控制器
+ * APNG 伪装与去伪装工具 v1.4.1 - 前端交互与工作流控制器
  * 特点：
  *   - 传统 IIFE 封装（无 ES module，file:// 双击零报错）
  *   - Blob Web Worker（单文件版与 https 版自动启用）+ 失败平滑降级为主线程异步分片
@@ -45,6 +45,38 @@
 
   function formatKB(byteLen) {
     return (byteLen / 1024).toFixed(1) + " KB";
+  }
+
+  /**
+   * 将离线内嵌的 Base64 Data URL 解码为标准 File 对象（绝不使用 fetch，确保 file:// 协议零跨域报错）。
+   */
+  function dataUrlToFile(dataUrl, filename, fallbackMime) {
+    const commaIdx = dataUrl.indexOf(",");
+    if (commaIdx < 0) {
+      throw new Error("无效的 Data URL");
+    }
+    const header = dataUrl.slice(0, commaIdx);
+    const base64Body = dataUrl.slice(commaIdx + 1);
+    const mimeMatch = header.match(/data:([^;]+);base64/i);
+    const mime = mimeMatch ? mimeMatch[1] : fallbackMime || "image/png";
+
+    const binaryStr = atob(base64Body);
+    const len = binaryStr.length;
+    const bytes = new Uint8Array(len);
+    for (let i = 0; i < len; i++) {
+      bytes[i] = binaryStr.charCodeAt(i);
+    }
+
+    if (typeof File === "function") {
+      try {
+        return new File([bytes], filename, { type: mime });
+      } catch (_e) {
+        // 兼容极老浏览器不支持 File 构造器时回退 Blob
+      }
+    }
+    const blob = new Blob([bytes], { type: mime });
+    blob.name = filename;
+    return blob;
   }
 
   /**
@@ -1030,6 +1062,23 @@
       cloakState.exportDirHandle = null;
       batchExportDirDisplay.value = "";
     });
+
+    // v1.4.1：自动加载离线内嵌的默认表图 maskimg.png（用户可随时点击或拖入新图替换）
+    (function loadEmbeddedDefaultCover() {
+      const def = NS.DefaultCover;
+      if (!def || !def.dataUrl) return;
+      try {
+        const fname = def.filename || "maskimg.png";
+        const defaultFile = dataUrlToFile(def.dataUrl, fname, def.mimeType || "image/png");
+        onCoverSelected(defaultFile);
+        setCloakStatus(
+          "已自动载入默认表图：" + fname + "（可随时点击或拖入新图片替换）。",
+          "info"
+        );
+      } catch (_ignore) {
+        // 静默回退至默认空白占位
+      }
+    })();
 
     function getCurrentProtectionOptions() {
       return {
