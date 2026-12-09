@@ -1,5 +1,5 @@
 /* ============================================================================
- * 凯酱 APNG伪装与去伪装工具 v2.3 - 轻二次元 / 清新樱花粉双色主题样式表
+ * 凯酱 APNG伪装与去伪装工具 v2.3.1 - 轻二次元 / 清新樱花粉双色主题样式表
  *   - 左侧伪装模块：樱花粉 / 莓果粉主调 (#F472B6 -> #EC4899)
  *   - 右侧去伪装模块：清新青绿 / 天蓝主调 (#34D399 / #0EA5E9)
  *   - 自定义站点 Logo + 高对比度图片框层级，100% 纯离线零外部依赖
@@ -1984,6 +1984,14 @@ button:disabled {
   align-items: center;
   gap: 3px;
   white-space: nowrap;
+}
+
+.stat-online-group {
+  display: contents;
+}
+
+.stat-online-group.is-hidden {
+  display: none !important;
 }
 
 .stat-num {

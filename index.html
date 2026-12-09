@@ -3,20 +3,57 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>凯酱 APNG图片伪装工具 v2.3</title>
-  <link rel="icon" type="image/png" href="logo.png?v=2.3" />
-  <link rel="apple-touch-icon" href="logo.png?v=2.3" />
-  <link rel="stylesheet" href="style.css?v=2.3" />
+  <title>凯酱 APNG图片伪装工具 v2.3.1</title>
+  <link rel="icon" type="image/png" href="logo.png?v=2.3.1" />
+  <link rel="apple-touch-icon" href="logo.png?v=2.3.1" />
+  <link rel="stylesheet" href="style.css?v=2.3.1" />
+  <script>
+    (function (w) {
+      "use strict";
+      var proto = w.location && w.location.protocol ? w.location.protocol : "";
+      if ((proto !== "http:" && proto !== "https:") || typeof w.fetch !== "function") return;
+      var BASE = "https://abacus.jasoncameron.dev";
+      var NS = "dyingmiku-img-cloak";
+      var KEY = "apng_cloak_visited_dyingmiku";
+      var visited = false;
+      try { visited = Boolean(w.sessionStorage && w.sessionStorage.getItem(KEY) === "1"); } catch (_e) {}
+      function req(action, k) {
+        var ctrl = typeof AbortController === "function" ? new AbortController() : null;
+        var tid = setTimeout(function () { if (ctrl) { try { ctrl.abort(); } catch (_e) {} } }, 5000);
+        return w.fetch(BASE + "/" + action + "/" + NS + "/" + k, {
+          method: "GET",
+          mode: "cors",
+          cache: "no-store",
+          signal: ctrl ? ctrl.signal : undefined
+        }).then(function (res) {
+          clearTimeout(tid);
+          if (res.status === 404 && action === "get") return 0;
+          if (!res.ok) throw new Error("HTTP " + res.status);
+          return res.json().then(function (d) {
+            if (!d || typeof d.value !== "number" || !Number.isFinite(d.value)) throw new Error("Invalid payload");
+            return Math.max(0, Math.floor(d.value));
+          });
+        }, function (err) {
+          clearTimeout(tid);
+          throw err;
+        });
+      }
+      w.__APNG_STATS_PREFETCH__ = {
+        alreadyVisited: visited,
+        promise: Promise.all([req(visited ? "get" : "hit", "visits"), req("get", "generated")])
+      };
+    })(window);
+  </script>
 </head>
 <body>
   <div id="appShell" class="app-shell">
     <header class="top-bar">
       <h1 class="app-title">
         <span class="brand-emblem">
-          <img class="brand-logo" src="logo.png?v=2.3" alt="IMG-Cloak Logo" width="28" height="28" />
+          <img class="brand-logo" src="logo.png?v=2.3.1" alt="IMG-Cloak Logo" width="28" height="28" />
         </span>
         <span>凯酱 APNG图片伪装工具</span>
-        <span class="version-pill">v2.3 纯前端离线版</span>
+        <span class="version-pill">v2.3.1 纯前端离线版</span>
       </h1>
       <div class="top-bar-right">
         <span class="feedback-label">功能/bug反馈：</span>
@@ -558,25 +595,27 @@
 
     <footer id="siteFooter" class="site-footer" aria-live="polite">
       <span class="site-footer-pill">
-        <span class="stat-item">已建站 <strong id="statUptime" class="stat-num">1 d 18 h</strong></span>
+        <span class="stat-item">已建站 <strong id="statUptime" class="stat-num"></strong></span>
         <span class="stat-sep" aria-hidden="true">·</span>
-        <span class="stat-item">距上次更新 <strong id="statLastUpdate" class="stat-num">0 d 0 h</strong></span>
-        <span class="stat-sep" aria-hidden="true">·</span>
-        <span class="stat-item">累计访问 <strong id="statVisitCount" class="stat-num">87</strong> 次</span>
-        <span class="stat-sep" aria-hidden="true">·</span>
-        <span class="stat-item">已生成 <strong id="statGeneratedCount" class="stat-num">124</strong> 张伪装图</span>
+        <span class="stat-item">距上次更新 <strong id="statLastUpdate" class="stat-num"></strong></span>
+        <span id="statOnlineGroup" class="stat-online-group is-hidden">
+          <span class="stat-sep" aria-hidden="true">·</span>
+          <span class="stat-item">累计访问 <strong id="statVisitCount" class="stat-num"></strong> 次</span>
+          <span class="stat-sep" aria-hidden="true">·</span>
+          <span class="stat-item">已生成 <strong id="statGeneratedCount" class="stat-num"></strong> 张伪装图</span>
+        </span>
       </span>
     </footer>
   </div>
 
-  <!-- 全部使用本地传统 defer 脚本（禁止 type="module"，确保 file:// 双击零报错；附加 ?v=2.3 防缓存） -->
-  <script defer src="libs/pako.min.js?v=2.3" data-worker-bundle="pako"></script>
-  <script defer src="libs/jszip.min.js?v=2.3"></script>
-  <script defer src="js/png-codec.js?v=2.3" data-worker-bundle="png-codec"></script>
-  <script defer src="js/hidden-protector.js?v=2.3" data-worker-bundle="hidden-protector"></script>
-  <script defer src="js/apng-engine.js?v=2.3" data-worker-bundle="apng-engine"></script>
-  <script defer src="js/stickers-manifest.js?v=2.3"></script>
-  <script defer src="js/sticker-editor.js?v=2.3"></script>
-  <script defer src="js/app.js?v=2.3"></script>
+  <!-- 全部使用本地传统 defer 脚本（禁止 type="module"，确保 file:// 双击零报错；附加 ?v=2.3.1 防缓存） -->
+  <script defer src="libs/pako.min.js?v=2.3.1" data-worker-bundle="pako"></script>
+  <script defer src="libs/jszip.min.js?v=2.3.1"></script>
+  <script defer src="js/png-codec.js?v=2.3.1" data-worker-bundle="png-codec"></script>
+  <script defer src="js/hidden-protector.js?v=2.3.1" data-worker-bundle="hidden-protector"></script>
+  <script defer src="js/apng-engine.js?v=2.3.1" data-worker-bundle="apng-engine"></script>
+  <script defer src="js/stickers-manifest.js?v=2.3.1"></script>
+  <script defer src="js/sticker-editor.js?v=2.3.1"></script>
+  <script defer src="js/app.js?v=2.3.1"></script>
 </body>
 </html>

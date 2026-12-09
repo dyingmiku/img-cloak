@@ -1,5 +1,5 @@
 /* ============================================================================
- * APNG 伪装与去伪装工具 v2.3 - 前端交互与工作流控制器
+ * APNG 伪装与去伪装工具 v2.3.1 - 前端交互与工作流控制器
  * 特点：
  *   - 传统 IIFE 封装（无 ES module，file:// 双击零报错）
  *   - Blob Web Worker（单文件版与 https 版自动启用）+ 失败平滑降级为主线程异步分片
@@ -1285,11 +1285,26 @@
   const BATCH_REPORT_CAP = 20;
   const SESSION_VISIT_KEY = "apng_cloak_visited_dyingmiku";
   const SITE_CREATED_TS = "2026-12-08T05:44:00+08:00";
-  const FALLBACK_LAST_UPDATED_TS = "2026-12-09T23:46:00+08:00";
+  const FALLBACK_LAST_UPDATED_TS = "2026-12-10T00:06:00+08:00";
 
-  function formatDurationDH(diffMs) {
+  /**
+   * 分级时长格式化（差值防负数）：
+   *   - < 1 小时  -> "X min"
+   *   - 1~24 小时 -> "X h Y min"
+   *   - >= 1 天   -> "X d Y h"
+   */
+  function formatDurationTiered(diffMs) {
     const safeMs = Math.max(0, Number(diffMs) || 0);
-    const totalHours = Math.floor(safeMs / 3600000);
+    const totalMins = Math.floor(safeMs / 60000);
+    if (totalMins < 60) {
+      return totalMins + " min";
+    }
+    if (totalMins < 1440) {
+      const hours = Math.floor(totalMins / 60);
+      const mins = totalMins % 60;
+      return hours + " h " + mins + " min";
+    }
+    const totalHours = Math.floor(totalMins / 60);
     const days = Math.floor(totalHours / 24);
     const hours = totalHours % 24;
     return days + " d " + hours + " h";
@@ -1299,6 +1314,7 @@
     const footerEl = document.getElementById("siteFooter");
     const uptimeEl = document.getElementById("statUptime");
     const lastUpdateEl = document.getElementById("statLastUpdate");
+    const onlineGroupEl = document.getElementById("statOnlineGroup");
     const visitCountEl = document.getElementById("statVisitCount");
     const generatedCountEl = document.getElementById("statGeneratedCount");
 
@@ -1314,22 +1330,22 @@
       FALLBACK_LAST_UPDATED_TS;
     const lastUpdatedMs = Date.parse(lastUpdatedIso);
 
+    let statsLoaded = false;
     let lastVisitRaw = 0;
     let lastGeneratedRaw = 0;
 
     function renderDurations() {
       const now = Date.now();
       if (uptimeEl && Number.isFinite(createdMs)) {
-        uptimeEl.textContent = formatDurationDH(now - createdMs);
+        uptimeEl.textContent = formatDurationTiered(now - createdMs);
       }
       if (lastUpdateEl && Number.isFinite(lastUpdatedMs)) {
-        lastUpdateEl.textContent = formatDurationDH(now - lastUpdatedMs);
+        lastUpdateEl.textContent = formatDurationTiered(now - lastUpdatedMs);
       }
     }
 
-    function renderCounts() {
-      if (!footerEl) return;
-      renderDurations();
+    function renderOnlineCounts() {
+      if (!statsLoaded || !onlineGroupEl) return;
       const totalVisits = VISIT_BASE_OFFSET + lastVisitRaw;
       const totalGenerated = GENERATED_BASE_OFFSET + lastGeneratedRaw;
       if (visitCountEl) {
@@ -1338,7 +1354,7 @@
       if (generatedCountEl) {
         generatedCountEl.textContent = totalGenerated.toLocaleString();
       }
-      footerEl.classList.remove("is-hidden");
+      onlineGroupEl.classList.remove("is-hidden");
     }
 
     function readSessionVisited() {
@@ -1396,32 +1412,38 @@
     }
 
     function init() {
-      // 无论在线或离线、接口是否已返回，均立即渲染建站时长、距上次更新时长与默认统计值
-      renderCounts();
+      // 立刻显示左侧建站时长与距上次更新时长，每 60 秒自动刷新
+      renderDurations();
       setInterval(renderDurations, 60000);
 
+      // 离线或无 fetch 时右侧统计区保持隐藏，绝不闪烁初始假数字
       if (!isOnline || !footerEl) {
         return;
       }
 
-      const alreadyVisited = readSessionVisited();
-      const visitAction = alreadyVisited ? "get" : "hit";
+      const prefetch = root.__APNG_STATS_PREFETCH__;
+      const alreadyVisited = prefetch ? Boolean(prefetch.alreadyVisited) : readSessionVisited();
+      const pendingPromise =
+        prefetch && prefetch.promise
+          ? prefetch.promise
+          : Promise.all([
+              fetchCounter(alreadyVisited ? "get" : "hit", "visits"),
+              fetchCounter("get", "generated"),
+            ]);
 
-      Promise.all([
-        fetchCounter(visitAction, "visits"),
-        fetchCounter("get", "generated"),
-      ])
+      pendingPromise
         .then(function (values) {
           if (!alreadyVisited) {
             markSessionVisited();
           }
           lastVisitRaw = values[0];
           lastGeneratedRaw = values[1];
-          renderCounts();
+          statsLoaded = true;
+          renderOnlineCounts();
         })
         .catch(function () {
-          // 请求超时、离线或被拦截器拦截时静默保留默认显示，绝不影响主功能
-          renderCounts();
+          // 请求失败或超时时保持右侧访问/生成区隐藏，绝不露出未拉取的基数
+          statsLoaded = false;
         });
     }
 
@@ -1446,7 +1468,9 @@
             } else {
               lastGeneratedRaw += 1;
             }
-            renderCounts();
+            if (statsLoaded) {
+              renderOnlineCounts();
+            }
           } catch (_err) {
             // 静默终止本批后续上报，避免触发网络报错或限流重试风暴
             break;
@@ -1472,7 +1496,8 @@
     TIMEOUT_MS: STATS_TIMEOUT_MS,
     BATCH_REPORT_CAP: BATCH_REPORT_CAP,
     SITE_CREATED_TS: SITE_CREATED_TS,
-    formatDurationDH: formatDurationDH,
+    formatDurationDH: formatDurationTiered,
+    formatDurationTiered: formatDurationTiered,
   };
 
   // ==========================================================================
