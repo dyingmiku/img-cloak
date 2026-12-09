@@ -1,5 +1,5 @@
 /* ============================================================================
- * 凯酱 APNG伪装与去伪装工具 v1.5.9 - 轻二次元 / 清新樱花粉双色主题样式表
+ * 凯酱 APNG伪装与去伪装工具 v1.5.10 - 轻二次元 / 清新樱花粉双色主题样式表
  *   - 左侧伪装模块：樱花粉 / 莓果粉主调 (#F472B6 -> #EC4899)
  *   - 右侧去伪装模块：清新青绿 / 天蓝主调 (#34D399 / #0EA5E9)
  *   - 自定义站点 Logo + 高对比度图片框层级，100% 纯离线零外部依赖
@@ -669,6 +669,13 @@ body {
   gap: 8px;
 }
 
+.cloak-settings-block,
+.cloak-action-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
 .panel-uncloak .control-card {
   background-color: var(--bg-surface-cool);
   border-color: rgba(14, 165, 233, 0.16);
@@ -1201,6 +1208,39 @@ button:disabled {
   .workspace-grid {
     grid-template-columns: minmax(0, 1fr);
     min-height: auto;
+  }
+
+  /* 手机端伪装模块纵向动线重排：表图+里图 -> 生成按钮+状态栏 -> 伪装图预览 -> 参数设置区 */
+  .panel-cloak > .panel-title {
+    order: 0;
+  }
+
+  .panel-cloak > .workspace-grid {
+    display: contents;
+  }
+
+  .panel-cloak .cloak-inputs-col {
+    order: 1;
+  }
+
+  .panel-cloak > .cloak-control-card {
+    display: contents;
+  }
+
+  .panel-cloak .cloak-action-block {
+    order: 2;
+  }
+
+  .panel-cloak .cloak-preview-col {
+    order: 3;
+  }
+
+  .panel-cloak .cloak-settings-block {
+    order: 4;
+    background-color: var(--bg-surface);
+    border: 1px solid rgba(244, 114, 182, 0.16);
+    border-radius: 12px;
+    padding: 11px 12px;
   }
 
   .image-stage {
