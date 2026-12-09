@@ -3,20 +3,20 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>凯酱 APNG图片伪装工具 v1.5.12.1</title>
-  <link rel="icon" type="image/png" href="logo.png?v=1.5.12.1" />
-  <link rel="apple-touch-icon" href="logo.png?v=1.5.12.1" />
-  <link rel="stylesheet" href="style.css?v=1.5.12.1" />
+  <title>凯酱 APNG图片伪装工具 v2.0</title>
+  <link rel="icon" type="image/png" href="logo.png?v=2.0" />
+  <link rel="apple-touch-icon" href="logo.png?v=2.0" />
+  <link rel="stylesheet" href="style.css?v=2.0" />
 </head>
 <body>
-  <div class="app-shell">
+  <div id="appShell" class="app-shell">
     <header class="top-bar">
       <h1 class="app-title">
         <span class="brand-emblem">
-          <img class="brand-logo" src="logo.png?v=1.5.12.1" alt="IMG-Cloak Logo" width="28" height="28" />
+          <img class="brand-logo" src="logo.png?v=2.0" alt="IMG-Cloak Logo" width="28" height="28" />
         </span>
         <span>凯酱 APNG图片伪装工具</span>
-        <span class="version-pill">v1.5.12.1 纯前端离线版</span>
+        <span class="version-pill">v2.0 纯前端离线版</span>
       </h1>
       <div class="top-bar-right">
         <div id="envHint" class="env-hint">全部图像均在浏览器本地处理</div>
@@ -45,16 +45,22 @@
           <span>伪装模块 · 生成 APNG</span>
         </h2>
 
+        <!-- 伪装模式胶囊切换（整图伪装 / 贴图伪装） -->
+        <div id="cloakModeSwitch" class="mode-switch-bar" role="tablist" aria-label="伪装模式切换">
+          <button id="modeFullBtn" type="button" class="mode-pill-btn is-active" role="tab" aria-selected="true" data-mode="full">整图伪装</button>
+          <button id="modeStickerBtn" type="button" class="mode-pill-btn" role="tab" aria-selected="false" data-mode="sticker">贴图伪装（高级微调）</button>
+        </div>
+
         <div class="workspace-grid">
-          <!-- 左列：表图 + 里图 -->
+          <!-- 左列：表图 + 里图（贴图模式下为 贴纸图 A + 原图 B） -->
           <div class="workspace-col cloak-inputs-col">
             <div class="box-block">
               <div class="section-header">
                 <div class="section-title-group">
-                  <span class="section-label">表图</span>
+                  <span id="coverSectionLabel" class="section-label">表图</span>
                   <span class="help-tip">
                     <button type="button" class="help-badge" aria-label="表图使用提示">?</button>
-                    <span class="help-popover" role="tooltip">请定期更换表图，长期使用同一表图伪装 r18 图会导致使用该表图就发不出</span>
+                    <span id="coverHelpPopover" class="help-popover" role="tooltip">请定期更换表图，长期使用同一表图伪装 r18 图会导致使用该表图就发不出</span>
                   </span>
                 </div>
               </div>
@@ -68,7 +74,7 @@
                         <path d="M21 15l-4.5-4.5L9 18" />
                       </svg>
                     </span>
-                    <div class="placeholder-title">表图</div>
+                    <div id="coverPlaceholderTitle" class="placeholder-title">表图</div>
                     <div class="image-placeholder">导入拖入 图片</div>
                   </div>
                   <img class="image-preview" alt="表图预览" />
@@ -83,10 +89,10 @@
             <div class="box-block">
               <div class="section-header">
                 <div class="section-title-group">
-                  <span class="section-label">里图</span>
+                  <span id="hiddenSectionLabel" class="section-label">里图</span>
                   <span class="help-tip">
                     <button type="button" class="help-badge" aria-label="里图批量导入提示">?</button>
-                    <span class="help-popover" role="tooltip">支持多选图片或直接拖入文件夹批量处理</span>
+                    <span id="hiddenHelpPopover" class="help-popover" role="tooltip">支持多选图片或直接拖入文件夹批量处理</span>
                   </span>
                 </div>
                 <button id="importHiddenFolderBtn" type="button" class="btn-mini" title="批量导入包含多张里图的文件夹">
@@ -106,9 +112,9 @@
                         <path d="M4 15.5V17a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3v-1.5" />
                       </svg>
                     </span>
-                    <div class="placeholder-title">里图</div>
+                    <div id="hiddenPlaceholderTitle" class="placeholder-title">里图</div>
                     <div class="image-placeholder">支持多选、文件夹导入</div>
-                    <div class="mobile-placeholder-note">（多选请用浏览器打开，QQ内不支持）</div>
+                    <div id="hiddenMobileNote" class="mobile-placeholder-note">（多选请用浏览器打开，QQ内不支持）</div>
                   </div>
                   <img class="image-preview" alt="里图预览" />
                 </div>
@@ -118,6 +124,45 @@
               </div>
               <input id="hiddenFileInput" class="visually-hidden" type="file" accept="image/*" multiple />
               <input id="hiddenFolderInput" class="visually-hidden" type="file" webkitdirectory directory multiple />
+            </div>
+          </div>
+
+          <!-- 中列：贴图伪装实时编辑画布（仅贴图模式显示） -->
+          <div id="stickerEditorCol" class="workspace-col cloak-editor-col is-hidden">
+            <div class="box-block tall-box sticker-editor-block">
+              <div class="section-header">
+                <div class="section-title-group section-title-wrap">
+                  <span class="section-label">实时编辑画布</span>
+                  <span class="section-inline-note">（拖动移动 · 右下缩放 · 顶部旋转）</span>
+                </div>
+              </div>
+              <div class="sticker-canvas-wrap">
+                <canvas id="stickerEditorCanvas" class="sticker-canvas" tabindex="0" aria-label="贴图伪装实时编辑画布"></canvas>
+                <div id="stickerCanvasEmpty" class="sticker-canvas-empty">请先在左侧导入贴纸图 A 与原图 B</div>
+              </div>
+              <div class="sticker-toolbar">
+                <div class="sticker-toolbar-left">
+                  <button id="addStickerBtn" type="button" class="btn-sticker-add" disabled>+ 增加贴纸</button>
+                  <span id="stickerCountBadge" class="sticker-count-badge">贴纸：0</span>
+                </div>
+                <div class="sticker-toolbar-right">
+                  <button id="flipStickerBtn" type="button" class="btn-sticker-tool" disabled title="水平镜像翻转当前选中的贴纸">
+                    <svg class="btn-icon" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M8 2.5v11" stroke-dasharray="2 2" />
+                      <path d="M6 5L2.5 8 6 11V5Z" />
+                      <path d="M10 5l3.5 3-3.5 3V5Z" />
+                    </svg>
+                    <span>水平翻转</span>
+                  </button>
+                  <button id="resetStickersBtn" type="button" class="btn-sticker-tool" disabled title="清空多余贴纸，恢复为居中单个默认贴纸">
+                    <svg class="btn-icon" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M3 8a5 5 0 1 0 1.4-3.5L3 6" />
+                      <path d="M3 2.8V6h3.2" />
+                    </svg>
+                    <span>重置</span>
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
 
@@ -168,7 +213,7 @@
             <div class="default-hint-bar">✨ 默认即为推荐配置，可直接去生成</div>
 
           <!-- 1. 尺寸对齐 -->
-          <div class="control-row">
+          <div id="resizeModeRow" class="control-row">
             <label class="control-label" for="resizeModeSelect">尺寸对齐：</label>
             <select id="resizeModeSelect" class="select-input">
               <option value="auto" selected>自动（根据表图边缘匹配底色）</option>
@@ -226,7 +271,7 @@
                 </label>
                 <span class="help-tip">
                   <button type="button" class="help-badge" aria-label="防检测保护说明">?</button>
-                  <span class="help-popover" role="tooltip">仅作用于里图与输出哈希（AI 对抗噪点、pHash 扰动、随机哈希扰动），不影响表图清晰度与体积；取消勾选则跳过全部保护</span>
+                  <span id="protectionHelpPopover" class="help-popover" role="tooltip">仅作用于里图与输出哈希（AI 对抗噪点、pHash 扰动、随机哈希扰动），不影响表图清晰度与体积；取消勾选则跳过全部保护</span>
                 </span>
               </div>
               <div class="sub-card-actions">
@@ -245,7 +290,7 @@
                 </select>
               </div>
               <div class="control-row">
-                <label class="checkbox-label" title="仅作用于里图：0.5%~1.2% 微幅裁切还原 + ±1%~2% 伽马/对比度微调">
+                <label id="phashCheckLabel" class="checkbox-label" title="仅作用于里图：0.5%~1.2% 微幅裁切还原 + ±1%~2% 伽马/对比度微调">
                   <input id="phashPerturbCheck" type="checkbox" checked />
                   <span>抗相似图查重 (pHash)</span>
                 </label>
@@ -439,12 +484,13 @@
     </footer>
   </div>
 
-  <!-- 全部使用本地传统 defer 脚本（禁止 type="module"，确保 file:// 双击零报错；附加 ?v=1.5.12.1 防缓存） -->
-  <script defer src="libs/pako.min.js?v=1.5.12.1" data-worker-bundle="pako"></script>
-  <script defer src="libs/jszip.min.js?v=1.5.12.1"></script>
-  <script defer src="js/png-codec.js?v=1.5.12.1" data-worker-bundle="png-codec"></script>
-  <script defer src="js/hidden-protector.js?v=1.5.12.1" data-worker-bundle="hidden-protector"></script>
-  <script defer src="js/apng-engine.js?v=1.5.12.1" data-worker-bundle="apng-engine"></script>
-  <script defer src="js/app.js?v=1.5.12.1"></script>
+  <!-- 全部使用本地传统 defer 脚本（禁止 type="module"，确保 file:// 双击零报错；附加 ?v=2.0 防缓存） -->
+  <script defer src="libs/pako.min.js?v=2.0" data-worker-bundle="pako"></script>
+  <script defer src="libs/jszip.min.js?v=2.0"></script>
+  <script defer src="js/png-codec.js?v=2.0" data-worker-bundle="png-codec"></script>
+  <script defer src="js/hidden-protector.js?v=2.0" data-worker-bundle="hidden-protector"></script>
+  <script defer src="js/apng-engine.js?v=2.0" data-worker-bundle="apng-engine"></script>
+  <script defer src="js/sticker-editor.js?v=2.0"></script>
+  <script defer src="js/app.js?v=2.0"></script>
 </body>
 </html>
