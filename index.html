@@ -3,20 +3,20 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>凯酱 APNG图片伪装工具 v1.5.12</title>
-  <link rel="icon" type="image/png" href="logo.png?v=1.5.12" />
-  <link rel="apple-touch-icon" href="logo.png?v=1.5.12" />
-  <link rel="stylesheet" href="style.css?v=1.5.12" />
+  <title>凯酱 APNG图片伪装工具 v1.5.12.1</title>
+  <link rel="icon" type="image/png" href="logo.png?v=1.5.12.1" />
+  <link rel="apple-touch-icon" href="logo.png?v=1.5.12.1" />
+  <link rel="stylesheet" href="style.css?v=1.5.12.1" />
 </head>
 <body>
   <div class="app-shell">
     <header class="top-bar">
       <h1 class="app-title">
         <span class="brand-emblem">
-          <img class="brand-logo" src="logo.png?v=1.5.12" alt="IMG-Cloak Logo" width="28" height="28" />
+          <img class="brand-logo" src="logo.png?v=1.5.12.1" alt="IMG-Cloak Logo" width="28" height="28" />
         </span>
         <span>凯酱 APNG图片伪装工具</span>
-        <span class="version-pill">v1.5.12 纯前端离线版</span>
+        <span class="version-pill">v1.5.12.1 纯前端离线版</span>
       </h1>
       <div class="top-bar-right">
         <div id="envHint" class="env-hint">全部图像均在浏览器本地处理</div>
@@ -69,7 +69,7 @@
                       </svg>
                     </span>
                     <div class="placeholder-title">表图</div>
-                    <div class="image-placeholder">导入拖入 图片或文件夹</div>
+                    <div class="image-placeholder">导入拖入 图片</div>
                   </div>
                   <img class="image-preview" alt="表图预览" />
                 </div>
@@ -82,9 +82,12 @@
 
             <div class="box-block">
               <div class="section-header">
-                <div class="section-title-group section-title-wrap">
+                <div class="section-title-group">
                   <span class="section-label">里图</span>
-                  <span class="section-inline-note mobile-only-note">（多选请用浏览器打开，QQ内不支持）</span>
+                  <span class="help-tip">
+                    <button type="button" class="help-badge" aria-label="里图批量导入提示">?</button>
+                    <span class="help-popover" role="tooltip">支持多选图片或直接拖入文件夹批量处理</span>
+                  </span>
                 </div>
                 <button id="importHiddenFolderBtn" type="button" class="btn-mini" title="批量导入包含多张里图的文件夹">
                   <svg class="btn-icon" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -104,7 +107,8 @@
                       </svg>
                     </span>
                     <div class="placeholder-title">里图</div>
-                    <div class="image-placeholder">导入拖入 图片或文件夹</div>
+                    <div class="image-placeholder">支持多选、文件夹导入</div>
+                    <div class="mobile-placeholder-note">（多选请用浏览器打开，QQ内不支持）</div>
                   </div>
                   <img class="image-preview" alt="里图预览" />
                 </div>
@@ -317,7 +321,8 @@
                       </svg>
                     </span>
                     <div class="placeholder-title">伪装图</div>
-                    <div class="image-placeholder">导入拖入 图片或文件夹</div>
+                    <div class="image-placeholder">支持多选、文件夹导入</div>
+                    <div class="mobile-placeholder-note">（多选请用浏览器打开，QQ内不支持）</div>
                   </div>
                   <img class="image-preview" alt="待解析伪装图预览" />
                 </div>
@@ -434,12 +439,12 @@
     </footer>
   </div>
 
-  <!-- 全部使用本地传统 defer 脚本（禁止 type="module"，确保 file:// 双击零报错；附加 ?v=1.5.12 防缓存） -->
-  <script defer src="libs/pako.min.js?v=1.5.12" data-worker-bundle="pako"></script>
-  <script defer src="libs/jszip.min.js?v=1.5.12"></script>
-  <script defer src="js/png-codec.js?v=1.5.12" data-worker-bundle="png-codec"></script>
-  <script defer src="js/hidden-protector.js?v=1.5.12" data-worker-bundle="hidden-protector"></script>
-  <script defer src="js/apng-engine.js?v=1.5.12" data-worker-bundle="apng-engine"></script>
-  <script defer src="js/app.js?v=1.5.12"></script>
+  <!-- 全部使用本地传统 defer 脚本（禁止 type="module"，确保 file:// 双击零报错；附加 ?v=1.5.12.1 防缓存） -->
+  <script defer src="libs/pako.min.js?v=1.5.12.1" data-worker-bundle="pako"></script>
+  <script defer src="libs/jszip.min.js?v=1.5.12.1"></script>
+  <script defer src="js/png-codec.js?v=1.5.12.1" data-worker-bundle="png-codec"></script>
+  <script defer src="js/hidden-protector.js?v=1.5.12.1" data-worker-bundle="hidden-protector"></script>
+  <script defer src="js/apng-engine.js?v=1.5.12.1" data-worker-bundle="apng-engine"></script>
+  <script defer src="js/app.js?v=1.5.12.1"></script>
 </body>
 </html>

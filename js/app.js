@@ -1,5 +1,5 @@
 /* ============================================================================
- * APNG 伪装与去伪装工具 v1.5.12 - 前端交互与工作流控制器
+ * APNG 伪装与去伪装工具 v1.5.12.1 - 前端交互与工作流控制器
  * 特点：
  *   - 传统 IIFE 封装（无 ES module，file:// 双击零报错）
  *   - Blob Web Worker（单文件版与 https 版自动启用）+ 失败平滑降级为主线程异步分片
@@ -1445,11 +1445,11 @@
 
     const coverBox = createInputPreviewBox(
       document.getElementById("coverInputBox"),
-      "导入或拖入图片"
+      "导入拖入 图片"
     );
     const hiddenBox = createInputPreviewBox(
       document.getElementById("hiddenInputBox"),
-      "导入或拖入图片"
+      "支持多选、文件夹导入"
     );
     const cloakResultBox = createOutputPreviewBox(
       document.getElementById("cloakResultBox"),
@@ -1958,7 +1958,7 @@
 
     const uncloakInputBox = createInputPreviewBox(
       document.getElementById("uncloakInputBox"),
-      "导入或拖入图片"
+      "支持多选、文件夹导入"
     );
     const coverOutputBox = createOutputPreviewBox(
       document.getElementById("coverOutputBox"),
