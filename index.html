@@ -3,20 +3,20 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>凯酱 APNG伪装与去伪装工具 v1.5.7</title>
-  <link rel="icon" type="image/png" href="logo.png?v=1.5.7" />
-  <link rel="apple-touch-icon" href="logo.png?v=1.5.7" />
-  <link rel="stylesheet" href="style.css?v=1.5.7" />
+  <title>凯酱 APNG图片伪装工具 v1.5.8</title>
+  <link rel="icon" type="image/png" href="logo.png?v=1.5.8" />
+  <link rel="apple-touch-icon" href="logo.png?v=1.5.8" />
+  <link rel="stylesheet" href="style.css?v=1.5.8" />
 </head>
 <body>
   <div class="app-shell">
     <header class="top-bar">
       <h1 class="app-title">
         <span class="brand-emblem">
-          <img class="brand-logo" src="logo.png?v=1.5.7" alt="IMG-Cloak Logo" width="28" height="28" />
+          <img class="brand-logo" src="logo.png?v=1.5.8" alt="IMG-Cloak Logo" width="28" height="28" />
         </span>
-        <span>凯酱 APNG伪装与去伪装工具</span>
-        <span class="version-pill">v1.5.7 纯前端离线版</span>
+        <span>凯酱 APNG图片伪装工具</span>
+        <span class="version-pill">v1.5.8 纯前端离线版</span>
       </h1>
       <div class="top-bar-right">
         <div id="envHint" class="env-hint">全部图像均在浏览器本地处理</div>
@@ -68,7 +68,8 @@
                         <path d="M21 15l-4.5-4.5L9 18" />
                       </svg>
                     </span>
-                    <div class="image-placeholder">导入或拖入图片</div>
+                    <div class="placeholder-title">表图</div>
+                    <div class="image-placeholder">导入拖入 图片或文件夹</div>
                   </div>
                   <img class="image-preview" alt="表图预览" />
                 </div>
@@ -105,7 +106,8 @@
                         <path d="M4 15.5V17a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3v-1.5" />
                       </svg>
                     </span>
-                    <div class="image-placeholder">导入或拖入图片</div>
+                    <div class="placeholder-title">里图</div>
+                    <div class="image-placeholder">导入拖入 图片或文件夹</div>
                   </div>
                   <img class="image-preview" alt="里图预览" />
                 </div>
@@ -140,7 +142,8 @@
                         <path d="M5 16l.6 1.4L7 18l-1.4.6L5 20l-.6-1.4L3 18l1.4-.6L5 16z" />
                       </svg>
                     </span>
-                    <div class="image-placeholder">点击“执行生成（预览）”&#10;生成后可点击下方按钮下载原图</div>
+                    <div class="placeholder-title">伪装图预览</div>
+                    <div class="image-placeholder">&#10;</div>
                   </div>
                   <img class="image-preview" alt="伪装图结果预览" />
                 </div>
@@ -315,7 +318,8 @@
                         <rect x="8" y="8" width="8" height="8" rx="1.8" />
                       </svg>
                     </span>
-                    <div class="image-placeholder">导入或拖入图片</div>
+                    <div class="placeholder-title">伪装图</div>
+                    <div class="image-placeholder">导入拖入 图片或文件夹</div>
                   </div>
                   <img class="image-preview" alt="待解析伪装图预览" />
                 </div>
@@ -344,7 +348,8 @@
                         <path d="M21 15l-4.5-4.5L9 18" />
                       </svg>
                     </span>
-                    <div class="image-placeholder">解析出的表图将显示在此&#10;（支持直接下载无损原图）</div>
+                    <div class="placeholder-title">解析表图</div>
+                    <div class="image-placeholder"></div>
                   </div>
                   <img class="image-preview" alt="解析表图预览" />
                 </div>
@@ -375,7 +380,8 @@
                         <circle cx="12" cy="12" r="2.8" />
                       </svg>
                     </span>
-                    <div class="image-placeholder">解析出的里图将显示在此&#10;（支持直接下载无损原图）</div>
+                    <div class="placeholder-title">解析里图</div>
+                    <div class="image-placeholder"></div>
                   </div>
                   <img class="image-preview" alt="解析里图预览" />
                 </div>
@@ -422,12 +428,12 @@
     </main>
   </div>
 
-  <!-- 全部使用本地传统 defer 脚本（禁止 type="module"，确保 file:// 双击零报错；附加 ?v=1.5.7 防缓存） -->
-  <script defer src="libs/pako.min.js?v=1.5.7" data-worker-bundle="pako"></script>
-  <script defer src="libs/jszip.min.js?v=1.5.7"></script>
-  <script defer src="js/png-codec.js?v=1.5.7" data-worker-bundle="png-codec"></script>
-  <script defer src="js/hidden-protector.js?v=1.5.7" data-worker-bundle="hidden-protector"></script>
-  <script defer src="js/apng-engine.js?v=1.5.7" data-worker-bundle="apng-engine"></script>
-  <script defer src="js/app.js?v=1.5.7"></script>
+  <!-- 全部使用本地传统 defer 脚本（禁止 type="module"，确保 file:// 双击零报错；附加 ?v=1.5.8 防缓存） -->
+  <script defer src="libs/pako.min.js?v=1.5.8" data-worker-bundle="pako"></script>
+  <script defer src="libs/jszip.min.js?v=1.5.8"></script>
+  <script defer src="js/png-codec.js?v=1.5.8" data-worker-bundle="png-codec"></script>
+  <script defer src="js/hidden-protector.js?v=1.5.8" data-worker-bundle="hidden-protector"></script>
+  <script defer src="js/apng-engine.js?v=1.5.8" data-worker-bundle="apng-engine"></script>
+  <script defer src="js/app.js?v=1.5.8"></script>
 </body>
 </html>

@@ -1,5 +1,5 @@
 /* ============================================================================
- * 凯酱 APNG伪装与去伪装工具 v1.5.7 - 轻二次元 / 清新樱花粉双色主题样式表
+ * 凯酱 APNG伪装与去伪装工具 v1.5.8 - 轻二次元 / 清新樱花粉双色主题样式表
  *   - 左侧伪装模块：樱花粉 / 莓果粉主调 (#F472B6 -> #EC4899)
  *   - 右侧去伪装模块：清新青绿 / 天蓝主调 (#34D399 / #0EA5E9)
  *   - 自定义站点 Logo + 高对比度图片框层级，100% 纯离线零外部依赖
@@ -531,9 +531,56 @@ body {
   color: var(--sky-500);
 }
 
+/* 二次元风格大号主提示字（左侧樱花粉渐变 / 右侧青蓝渐变，悬停与拖入轻柔放大上浮） */
+.placeholder-title {
+  font-size: 25px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  line-height: 1.25;
+  white-space: nowrap;
+  text-align: center;
+  padding: 2px 12px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #f6c1dd 0%, #eb75aa 52%, #cfa0f3 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 2px 6px rgba(236, 72, 153, 0.22));
+  transition: transform 0.22s ease, filter 0.22s ease, background 0.22s ease;
+  pointer-events: none;
+}
+
+.panel-uncloak .placeholder-title {
+  background: linear-gradient(135deg, #bdeaff 0%, #67b6df 52%, #7af1ca 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 2px 6px rgba(14, 165, 233, 0.22));
+}
+
+.image-box.input-box:hover .placeholder-title,
+.image-box.input-box.drag-over .placeholder-title {
+  background: linear-gradient(135deg, #BE185D 0%, #DB2777 55%, #EC4899 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  transform: translateY(-2px) scale(1.06);
+  filter: drop-shadow(0 4px 10px rgba(219, 39, 119, 0.34));
+}
+
+.panel-uncloak .image-box.input-box:hover .placeholder-title,
+.panel-uncloak .image-box.input-box.drag-over .placeholder-title {
+  background: linear-gradient(135deg, #0369A1 0%, #0284C7 52%, #059669 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  transform: translateY(-2px) scale(1.06);
+  filter: drop-shadow(0 4px 10px rgba(2, 132, 199, 0.34));
+}
+
 .image-placeholder {
   color: #64748B;
-  font-size: 12.5px;
+  font-size: 12px;
   text-align: center;
   white-space: pre-line;
   pointer-events: none;
@@ -1167,5 +1214,9 @@ button:disabled {
 
   .summary-badge {
     max-width: 165px;
+  }
+
+  .placeholder-title {
+    font-size: 18px;
   }
 }
