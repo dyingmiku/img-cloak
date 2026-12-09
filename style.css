@@ -1,5 +1,5 @@
 /* ============================================================================
- * 凯酱 APNG伪装与去伪装工具 v1.5.10 - 轻二次元 / 清新樱花粉双色主题样式表
+ * 凯酱 APNG伪装与去伪装工具 v1.5.11 - 轻二次元 / 清新樱花粉双色主题样式表
  *   - 左侧伪装模块：樱花粉 / 莓果粉主调 (#F472B6 -> #EC4899)
  *   - 右侧去伪装模块：清新青绿 / 天蓝主调 (#34D399 / #0EA5E9)
  *   - 自定义站点 Logo + 高对比度图片框层级，100% 纯离线零外部依赖
@@ -1157,6 +1157,49 @@ button:disabled {
   clip: rect(0, 0, 0, 0);
   white-space: nowrap;
   border: 0;
+}
+
+/* ==========================================================================
+ * 底部访问量 & 生成数量统计栏（仅 http/https 在线环境显示，file:// 静默隐藏）
+ * ========================================================================== */
+.site-footer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 8px 2px;
+  text-align: center;
+}
+
+.site-footer.is-hidden {
+  display: none;
+}
+
+.site-footer-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+  padding: 4px 14px;
+  border-radius: 999px;
+  background-color: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(244, 114, 182, 0.16);
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+  max-width: 100%;
+  box-shadow: 0 2px 8px rgba(236, 72, 153, 0.04);
+}
+
+.stat-num {
+  color: var(--sakura-600);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.stat-sep {
+  color: #CBD5E1;
+  user-select: none;
 }
 
 /* ==========================================================================

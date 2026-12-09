@@ -1,5 +1,5 @@
 /* ============================================================================
- * APNG 伪装与去伪装工具 v1.5.9 - 前端交互与工作流控制器
+ * APNG 伪装与去伪装工具 v1.5.11 - 前端交互与工作流控制器
  * 特点：
  *   - 传统 IIFE 封装（无 ES module，file:// 双击零报错）
  *   - Blob Web Worker（单文件版与 https 版自动启用）+ 失败平滑降级为主线程异步分片
@@ -1194,6 +1194,181 @@
   }
 
   // ==========================================================================
+  // 3.5 免鉴权访问量 & 伪装图生成数量实时统计（Abacus + 历史基数 + 静默容错）
+  // ==========================================================================
+
+  const ABACUS_BASE_URL = "https://abacus.jasoncameron.dev";
+  const ABACUS_NAMESPACE = "dyingmiku-img-cloak";
+  const VISIT_BASE_OFFSET = 87;
+  const GENERATED_BASE_OFFSET = 124;
+  const STATS_TIMEOUT_MS = 5000;
+  const BATCH_REPORT_CAP = 20;
+  const SESSION_VISIT_KEY = "apng_cloak_visited_dyingmiku";
+
+  function createStatsTracker() {
+    const footerEl = document.getElementById("siteFooter");
+    const visitCountEl = document.getElementById("statVisitCount");
+    const generatedCountEl = document.getElementById("statGeneratedCount");
+
+    const protocol =
+      window.location && window.location.protocol ? window.location.protocol : "";
+    const isOnline =
+      (protocol === "http:" || protocol === "https:") &&
+      typeof window.fetch === "function";
+
+    let statsAvailable = false;
+    let lastVisitRaw = 0;
+    let lastGeneratedRaw = 0;
+
+    function hideFooter() {
+      if (footerEl) {
+        footerEl.classList.add("is-hidden");
+      }
+    }
+
+    function renderCounts() {
+      if (!footerEl || !visitCountEl || !generatedCountEl) return;
+      const totalVisits = VISIT_BASE_OFFSET + lastVisitRaw;
+      const totalGenerated = GENERATED_BASE_OFFSET + lastGeneratedRaw;
+      visitCountEl.textContent = totalVisits.toLocaleString();
+      generatedCountEl.textContent = totalGenerated.toLocaleString();
+      footerEl.classList.remove("is-hidden");
+    }
+
+    function readSessionVisited() {
+      try {
+        return window.sessionStorage && window.sessionStorage.getItem(SESSION_VISIT_KEY) === "1";
+      } catch (_e) {
+        return false;
+      }
+    }
+
+    function markSessionVisited() {
+      try {
+        if (window.sessionStorage) {
+          window.sessionStorage.setItem(SESSION_VISIT_KEY, "1");
+        }
+      } catch (_e) {
+        // 无痕模式或受限环境忽略存储异常
+      }
+    }
+
+    async function fetchCounter(action, key) {
+      const url = ABACUS_BASE_URL + "/" + action + "/" + ABACUS_NAMESPACE + "/" + key;
+      const hasAbort = typeof AbortController === "function";
+      const controller = hasAbort ? new AbortController() : null;
+      const timerId = setTimeout(function () {
+        if (controller) {
+          try {
+            controller.abort();
+          } catch (_e) {}
+        }
+      }, STATS_TIMEOUT_MS);
+
+      try {
+        const res = await window.fetch(url, {
+          method: "GET",
+          mode: "cors",
+          cache: "no-store",
+          signal: controller ? controller.signal : undefined,
+        });
+        // 新键首次未写入前，Abacus 对 /get 可能返回 404，按 0 处理
+        if (res.status === 404 && action === "get") {
+          return 0;
+        }
+        if (!res.ok) {
+          throw new Error("HTTP " + res.status);
+        }
+        const data = await res.json();
+        if (!data || typeof data.value !== "number" || !Number.isFinite(data.value)) {
+          throw new Error("Invalid counter payload");
+        }
+        return Math.max(0, Math.floor(data.value));
+      } finally {
+        clearTimeout(timerId);
+      }
+    }
+
+    function init() {
+      if (!isOnline || !footerEl) {
+        hideFooter();
+        return;
+      }
+
+      const alreadyVisited = readSessionVisited();
+      const visitAction = alreadyVisited ? "get" : "hit";
+
+      Promise.all([
+        fetchCounter(visitAction, "visits"),
+        fetchCounter("get", "generated"),
+      ])
+        .then(function (values) {
+          if (!alreadyVisited) {
+            markSessionVisited();
+          }
+          lastVisitRaw = values[0];
+          lastGeneratedRaw = values[1];
+          statsAvailable = true;
+          renderCounts();
+        })
+        .catch(function () {
+          // 请求超时、离线或被拦截器拦截时静默隐藏，绝不影响主功能
+          statsAvailable = false;
+          hideFooter();
+        });
+    }
+
+    function sleepMs(ms) {
+      return new Promise(function (resolve) {
+        setTimeout(resolve, ms);
+      });
+    }
+
+    function reportGenerated(count) {
+      if (!isOnline) return;
+      const hits = Math.min(Math.max(0, Math.floor(Number(count) || 0)), BATCH_REPORT_CAP);
+      if (hits <= 0) return;
+
+      // 后台异步节流上报，绝不阻塞预览、目录保存或 ZIP 下载
+      (async function () {
+        for (let i = 0; i < hits; i++) {
+          try {
+            const updatedRaw = await fetchCounter("hit", "generated");
+            if (updatedRaw > lastGeneratedRaw) {
+              lastGeneratedRaw = updatedRaw;
+            } else {
+              lastGeneratedRaw += 1;
+            }
+            if (statsAvailable) {
+              renderCounts();
+            }
+          } catch (_err) {
+            // 静默终止本批后续上报，避免触发网络报错或限流重试风暴
+            break;
+          }
+          if (i + 1 < hits) {
+            await sleepMs(120);
+          }
+        }
+      })();
+    }
+
+    return {
+      init: init,
+      reportGenerated: reportGenerated,
+    };
+  }
+
+  NS.StatsConfig = {
+    BASE_URL: ABACUS_BASE_URL,
+    NAMESPACE: ABACUS_NAMESPACE,
+    VISIT_BASE_OFFSET: VISIT_BASE_OFFSET,
+    GENERATED_BASE_OFFSET: GENERATED_BASE_OFFSET,
+    TIMEOUT_MS: STATS_TIMEOUT_MS,
+    BATCH_REPORT_CAP: BATCH_REPORT_CAP,
+  };
+
+  // ==========================================================================
   // 4. 应用初始化与左右双独立面板控制逻辑
   // ==========================================================================
 
@@ -1245,6 +1420,8 @@
     });
 
     const taskRunner = createCoreTaskRunner();
+    const statsTracker = createStatsTracker();
+    statsTracker.init();
 
     // 环境提示与 File System Access API 能力降级提示
     const envHintEl = document.getElementById("envHint");
@@ -1658,6 +1835,7 @@
               (autoSavedMsg || "，点击右侧“下载图片”即可保存无损原图。"),
             "success"
           );
+          statsTracker.reportGenerated(1);
         } else {
           // 批量模式：已选目录则无覆盖直写本地目录；未选目录或不支持目录 API 则自动打包 .zip 下载
           const files = cloakState.hiddenBatchFiles.slice();
@@ -1759,6 +1937,9 @@
           }
 
           setCloakStatus(summaryMsg, failed === 0 && succeeded > 0 ? "success" : "warning");
+          if (succeeded > 0) {
+            statsTracker.reportGenerated(succeeded);
+          }
         }
       } catch (err) {
         setCloakStatus("生成失败：" + (err && err.message ? err.message : err), "error");
