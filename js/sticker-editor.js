@@ -1,27 +1,35 @@
 /* ============================================================================
- * APNG 伪装与去伪装工具 v2.0 - 贴图伪装（高级微调）实时编辑画布
- * 特点：
- *   - 传统 IIFE 封装（无 ES module，file:// 双击零报错）
- *   - Pointer Events 统一兼容 PC 鼠标与移动端触屏，touch-action: none 防页面滚动
- *   - 支持多贴纸自由拖拽、右上角 × 删除、右下角等比缩放、顶部旋转杆（±4° 吸附归正）
- *   - 支持鼠标滚轮微调缩放、Delete/Backspace 快捷删除、小贴纸手柄自动外移防误触
- *   - 更换贴纸图 A 自动保留全部已有贴纸的中心位置、缩放、旋转角度与水平翻转状态
- *   - 按原图 B 原始高清像素分辨率无损合成表图 RGBA，超界部分自动裁切
+ * APNG 伪装与去伪装工具 v2.2 - 贴图伪装（高级微调）实时编辑画布
+ * 升级特性：
+ *   - 独立多贴图混搭：每个贴纸实例独立保存图片源、坐标、缩放、旋转、翻转与纯白描边粗细
+ *   - 极简三控手柄：中间拖拽移动、右上角 × 删除、右下角【缩放 + 旋转合一】手柄（±4° 自动吸附）
+ *   - 纯白轮廓描边（0~20）：按贴纸 Alpha 透明通道多角度偏移膨胀生成圆润纯白外描边
+ *   - 支持预设贴图拖拽精准投放（含落点跟随预览）与单击添加、复制上一张
+ *   - 精准手机滑屏修复：touch-action: pan-y + 仅在命中原图 B / 贴纸 / 手柄时阻止默认滚动
  * ============================================================================ */
 (function (root) {
   "use strict";
 
   const NS = (root.APNGCloak = root.APNGCloak || {});
 
-  const DEFAULT_SIZE_RATIO = 0.32; // 默认占原图短边 32%（30%~35%）
+  const DEFAULT_SIZE_RATIO = 0.32;
   const MIN_SIZE_RATIO = 0.05;
   const MAX_SIZE_RATIO = 2.2;
-  const STAGGER_STEP = 0.07; // 新增贴纸向右下错开 7%（6%~8%）
+  const STAGGER_STEP = 0.07;
   const SNAP_THRESHOLD_DEG = 4.0;
   const SNAP_TARGETS = [0, 90, -90, 180, -180];
+  const MIN_STROKE_WIDTH = 0;
+  const MAX_STROKE_WIDTH = 20;
+  const STROKE_REF_DIM = 720.0;
 
   function clamp(val, min, max) {
     return val < min ? min : val > max ? max : val;
+  }
+
+  function clampStrokeWidth(val) {
+    const n = Math.round(Number(val));
+    if (!Number.isFinite(n)) return 0;
+    return clamp(n, MIN_STROKE_WIDTH, MAX_STROKE_WIDTH);
   }
 
   function normalizeAngleDeg(deg) {
@@ -58,11 +66,18 @@
     };
   }
 
-  function computeNextStaggerPosition(existingItems) {
+  function computeStrokeBasePixels(baseW, baseH, strokeWidth) {
+    const sw = clampStrokeWidth(strokeWidth);
+    if (sw <= 0) return 0;
+    const baseShort = Math.max(1, Math.min(baseW, baseH));
+    return Math.max(1, sw * (baseShort / STROKE_REF_DIM));
+  }
+
+  function computeNextStaggerPosition(existingItems, refItem) {
     if (!existingItems || existingItems.length === 0) {
       return { cx: 0.5, cy: 0.5 };
     }
-    const ref = existingItems[existingItems.length - 1];
+    const ref = refItem || existingItems[existingItems.length - 1];
     let cx = ref.cx + STAGGER_STEP;
     let cy = ref.cy + STAGGER_STEP;
 
@@ -75,8 +90,7 @@
     if (cx < 0.15) cx = 0.18;
     if (cy < 0.15) cy = 0.18;
 
-    // 防重叠保护：若回绕后恰好与已有贴纸几乎同坐标，额外横向错位
-    for (let attempt = 0; attempt < 8; attempt++) {
+    for (let attempt = 0; attempt < 10; attempt++) {
       let overlaps = false;
       for (let i = 0; i < existingItems.length; i++) {
         const it = existingItems[i];
@@ -94,6 +108,34 @@
       }
     }
 
+    return {
+      cx: Math.round(cx * 10000) / 10000,
+      cy: Math.round(cy * 10000) / 10000,
+    };
+  }
+
+  function computeCenterAddPosition(existingItems) {
+    if (!existingItems || existingItems.length === 0) {
+      return { cx: 0.5, cy: 0.5 };
+    }
+    // 优先放在画布正中央；若中央恰好已有贴纸则略微错开，避免视觉完全重合
+    let cx = 0.5;
+    let cy = 0.5;
+    for (let step = 0; step < 10; step++) {
+      let occupied = false;
+      for (let i = 0; i < existingItems.length; i++) {
+        const it = existingItems[i];
+        if (Math.abs(it.cx - cx) < 0.015 && Math.abs(it.cy - cy) < 0.015) {
+          occupied = true;
+          break;
+        }
+      }
+      if (!occupied) break;
+      cx += 0.032;
+      cy += 0.032;
+      if (cx > 0.82) cx = 0.24;
+      if (cy > 0.82) cy = 0.24;
+    }
     return {
       cx: Math.round(cx * 10000) / 10000,
       cy: Math.round(cy * 10000) / 10000,
@@ -121,6 +163,60 @@
     return canvas;
   }
 
+  /**
+   * 创建贴纸纯白 Alpha 轮廓蒙版（#FFFFFF 保留原 Alpha 通道）
+   */
+  function buildWhiteSilhouetteCanvas(srcCanvas) {
+    const c = document.createElement("canvas");
+    c.width = srcCanvas.width;
+    c.height = srcCanvas.height;
+    const ctx = c.getContext("2d");
+    ctx.drawImage(srcCanvas, 0, 0);
+    ctx.globalCompositeOperation = "source-in";
+    ctx.fillStyle = "#FFFFFF";
+    ctx.fillRect(0, 0, c.width, c.height);
+    return c;
+  }
+
+  /**
+   * 按贴纸 Alpha 透明轮廓生成圆润纯白外描边（多环多角度偏移绘制，绝非矩形边框）
+   */
+  function buildStrokedStickerCanvas(srcCanvas, whiteMaskCanvas, drawW, drawH, radiusPx, highRes) {
+    const r = Math.max(0, Number(radiusPx) || 0);
+    const dw = Math.max(1, Math.round(drawW));
+    const dh = Math.max(1, Math.round(drawH));
+    if (r < 0.4) {
+      return { canvas: srcCanvas, pad: 0 };
+    }
+
+    const pad = Math.ceil(r) + 2;
+    const out = document.createElement("canvas");
+    out.width = dw + pad * 2;
+    out.height = dh + pad * 2;
+    const ctx = out.getContext("2d");
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+
+    // 根据半径自动构建多层同心圆环，确保粗描边（如 20）内部无空洞且边缘圆润平滑
+    const ringCount = r <= 3 ? 1 : r <= 8 ? 2 : 3;
+    for (let ring = 1; ring <= ringCount; ring++) {
+      const rr = (r * ring) / ringCount;
+      const minSteps = highRes ? 28 : 16;
+      const maxSteps = highRes ? 48 : 28;
+      const steps = clamp(Math.ceil(rr * (highRes ? 4 : 2.6)), minSteps, maxSteps);
+      for (let k = 0; k < steps; k++) {
+        const theta = (k * Math.PI * 2) / steps;
+        const ox = Math.cos(theta) * rr;
+        const oy = Math.sin(theta) * rr;
+        ctx.drawImage(whiteMaskCanvas, pad + ox, pad + oy, dw, dh);
+      }
+    }
+
+    // 原始贴纸覆盖最顶层
+    ctx.drawImage(srcCanvas, pad, pad, dw, dh);
+    return { canvas: out, pad: pad };
+  }
+
   function createStickerEditor(options) {
     const canvas = options.canvas;
     const emptyEl = options.emptyEl || null;
@@ -128,49 +224,74 @@
 
     let baseDecoded = null;
     let baseCanvas = null;
-    let stickerDecoded = null;
-    let stickerCanvas = null;
 
+    // 每个贴纸独立携带 sourceKey / sourceName / decoded / canvas / whiteMask / strokeWidth
     let stickers = [];
     let selectedId = null;
     let nextStickerId = 1;
-    let activeInteraction = null; // { type: 'move'|'resize'|'rotate', pointerId, stickerId, ... }
+    let defaultStrokeWidth = 0;
+    let pendingSource = null; // 未导入原图 B 时暂存待投放贴纸
+    let lastUsedSource = null; // 最近使用过的贴纸源（用于重置或空画布复制）
+
+    let activeInteraction = null; // { type: 'move'|'transform', pointerId, stickerId, ... }
+    let touchScrollLocked = false;
     let hoverCursor = "default";
-    let rotatingBadge = null; // { angle, snapped, x, y }
+    let transformBadge = null; // { angle, snapped }
+    let dropPreview = null; // { canvasX, canvasY, name, canvas }
     let viewWidth = 0;
     let viewHeight = 0;
     let imageRect = { x: 0, y: 0, w: 0, h: 0, scale: 1 };
 
-    function isCoarsePointer() {
-      try {
-        return Boolean(
-          root.matchMedia && root.matchMedia("(pointer: coarse)").matches
-        );
-      } catch (_e) {
-        return false;
+    // 实时预览描边缓存（LRU，上限 28 项，保证 60fps 流畅拖动）
+    const strokeCache = new Map();
+    const MAX_STROKE_CACHE = 28;
+
+    function getCachedPreviewStroked(item, sw, sh, dispRadius) {
+      if (dispRadius < 0.4) {
+        return { canvas: item.canvas, pad: 0 };
       }
+      const qW = Math.max(1, Math.round(sw));
+      const qH = Math.max(1, Math.round(sh));
+      const qR = Math.round(dispRadius * 2) / 2;
+      const cacheKey = item.sourceKey + "|" + qW + "x" + qH + "|r" + qR;
+      const hit = strokeCache.get(cacheKey);
+      if (hit) return hit;
+
+      const built = buildStrokedStickerCanvas(
+        item.canvas,
+        item.whiteMask,
+        qW,
+        qH,
+        qR,
+        false
+      );
+      if (strokeCache.size >= MAX_STROKE_CACHE) {
+        const firstKey = strokeCache.keys().next().value;
+        strokeCache.delete(firstKey);
+      }
+      strokeCache.set(cacheKey, built);
+      return built;
     }
 
-    function notifyChange() {
-      if (emptyEl) {
-        const ready = Boolean(baseCanvas && stickerCanvas);
-        emptyEl.classList.toggle("is-hidden", ready);
-        if (!ready) {
-          if (!baseCanvas && !stickerCanvas) {
-            emptyEl.textContent = "请先在左侧导入贴纸图 A 与原图 B";
-          } else if (!stickerCanvas) {
-            emptyEl.textContent = "请再导入贴纸图 A 即可开始微调";
-          } else {
-            emptyEl.textContent = "请再导入原图 B 即可开始微调";
-          }
-        }
-      }
-      if (onChangeCallback) {
-        onChangeCallback({
-          count: stickers.length,
-          selectedId: selectedId,
-          ready: Boolean(baseCanvas && stickerCanvas),
-        });
+    function normalizeSource(source) {
+      if (!source || !source.decoded) return null;
+      const srcCanvas = source.canvas || rgbaToOffscreenCanvas(source.decoded);
+      if (!srcCanvas) return null;
+      const whiteMask = source.whiteMask || buildWhiteSilhouetteCanvas(srcCanvas);
+      return {
+        key: String(source.key || "custom_" + Date.now() + "_" + Math.random().toString(36).slice(2, 7)),
+        name: String(source.name || "贴纸"),
+        decoded: source.decoded,
+        canvas: srcCanvas,
+        whiteMask: whiteMask,
+      };
+    }
+
+    function isCoarsePointer() {
+      try {
+        return Boolean(root.matchMedia && root.matchMedia("(pointer: coarse)").matches);
+      } catch (_e) {
+        return false;
       }
     }
 
@@ -181,54 +302,153 @@
       return null;
     }
 
-    function ensureInitialStickerIfReady() {
-      if (baseCanvas && stickerCanvas && stickers.length === 0) {
-        const item = {
-          id: nextStickerId++,
-          cx: 0.5,
-          cy: 0.5,
-          sizeRatio: DEFAULT_SIZE_RATIO,
-          angleDeg: 0,
-          flipX: false,
-        };
-        stickers.push(item);
-        selectedId = item.id;
+    function notifyChange() {
+      const sel = findStickerById(selectedId);
+      if (emptyEl) {
+        const hasBase = Boolean(baseCanvas);
+        emptyEl.classList.toggle("is-hidden", hasBase);
+        if (!hasBase) {
+          if (pendingSource) {
+            emptyEl.textContent =
+              "已选贴纸「" + pendingSource.name + "」，请先导入左侧原图 B";
+          } else {
+            emptyEl.textContent = "请先在左侧导入原图 B，再从上方贴图库点击或拖入贴纸";
+          }
+        }
       }
+      if (onChangeCallback) {
+        onChangeCallback({
+          count: stickers.length,
+          selectedId: sel ? sel.id : null,
+          selectedStrokeWidth: sel ? sel.strokeWidth : defaultStrokeWidth,
+          hasBase: Boolean(baseCanvas),
+          hasLastSource: Boolean(lastUsedSource || stickers.length > 0),
+          ready: Boolean(baseCanvas && (stickers.length > 0 || lastUsedSource)),
+        });
+      }
+    }
+
+    function createItemFromSource(normSrc, cx, cy, overrides) {
+      const ov = overrides || {};
+      return {
+        id: nextStickerId++,
+        sourceKey: normSrc.key,
+        sourceName: normSrc.name,
+        decoded: normSrc.decoded,
+        canvas: normSrc.canvas,
+        whiteMask: normSrc.whiteMask,
+        cx: cx,
+        cy: cy,
+        sizeRatio: typeof ov.sizeRatio === "number" ? ov.sizeRatio : DEFAULT_SIZE_RATIO,
+        angleDeg: typeof ov.angleDeg === "number" ? ov.angleDeg : 0,
+        flipX: Boolean(ov.flipX),
+        strokeWidth:
+          typeof ov.strokeWidth === "number"
+            ? clampStrokeWidth(ov.strokeWidth)
+            : defaultStrokeWidth,
+      };
     }
 
     function setBaseDecoded(decoded) {
       baseDecoded = decoded || null;
       baseCanvas = decoded ? rgbaToOffscreenCanvas(decoded) : null;
-      ensureInitialStickerIfReady();
+      strokeCache.clear();
+
+      // 若此前用户已先选了贴纸（或有最近贴纸且画布为空），导入原图 B 后自动居中放置
+      if (baseCanvas && stickers.length === 0) {
+        const autoSrc = pendingSource || lastUsedSource;
+        if (autoSrc) {
+          const item = createItemFromSource(autoSrc, 0.5, 0.5);
+          stickers.push(item);
+          selectedId = item.id;
+          lastUsedSource = autoSrc;
+          pendingSource = null;
+        }
+      }
+
       notifyChange();
       render();
     }
 
-    function setStickerDecoded(decoded) {
-      // 更换贴纸图 A 时保留全部已有贴纸的位置、缩放、旋转与水平翻转状态
-      stickerDecoded = decoded || null;
-      stickerCanvas = decoded ? rgbaToOffscreenCanvas(decoded) : null;
-      ensureInitialStickerIfReady();
+    function addStickerWithSource(source, placeOpts) {
+      const norm = normalizeSource(source);
+      if (!norm) return null;
+      lastUsedSource = norm;
+
+      if (!baseCanvas) {
+        pendingSource = norm;
+        notifyChange();
+        render();
+        return null;
+      }
+
+      let cx;
+      let cy;
+      if (
+        placeOpts &&
+        typeof placeOpts.cx === "number" &&
+        typeof placeOpts.cy === "number"
+      ) {
+        cx = clamp(placeOpts.cx, 0.02, 0.98);
+        cy = clamp(placeOpts.cy, 0.02, 0.98);
+      } else {
+        const pos = computeCenterAddPosition(stickers);
+        cx = pos.cx;
+        cy = pos.cy;
+      }
+
+      const item = createItemFromSource(norm, cx, cy);
+      stickers.push(item);
+      selectedId = item.id;
+      pendingSource = null;
       notifyChange();
       render();
+      return item;
     }
 
-    function addSticker() {
-      if (!baseCanvas || !stickerCanvas) return null;
-      const pos = computeNextStaggerPosition(stickers);
-      const item = {
-        id: nextStickerId++,
-        cx: pos.cx,
-        cy: pos.cy,
-        sizeRatio: DEFAULT_SIZE_RATIO,
-        angleDeg: 0,
-        flipX: false,
-      };
+    function duplicateLastOrSelected() {
+      if (!baseCanvas) return null;
+      const ref = findStickerById(selectedId) || (stickers.length > 0 ? stickers[stickers.length - 1] : null);
+      if (!ref) {
+        if (lastUsedSource) {
+          return addStickerWithSource(lastUsedSource);
+        }
+        return null;
+      }
+      const pos = computeNextStaggerPosition(stickers, ref);
+      const item = createItemFromSource(
+        {
+          key: ref.sourceKey,
+          name: ref.sourceName,
+          decoded: ref.decoded,
+          canvas: ref.canvas,
+          whiteMask: ref.whiteMask,
+        },
+        pos.cx,
+        pos.cy,
+        {
+          sizeRatio: ref.sizeRatio,
+          angleDeg: ref.angleDeg,
+          flipX: ref.flipX,
+          strokeWidth: ref.strokeWidth,
+        }
+      );
       stickers.push(item);
       selectedId = item.id;
       notifyChange();
       render();
       return item;
+    }
+
+    function setSelectedStrokeWidth(val) {
+      const sw = clampStrokeWidth(val);
+      defaultStrokeWidth = sw;
+      const sel = findStickerById(selectedId);
+      if (sel) {
+        sel.strokeWidth = sw;
+      }
+      notifyChange();
+      render();
     }
 
     function flipSelected() {
@@ -253,18 +473,35 @@
         selectedId = null;
       }
       activeInteraction = null;
-      rotatingBadge = null;
+      transformBadge = null;
       notifyChange();
       render();
       return true;
     }
 
     function resetStickers() {
+      const keepSrc =
+        (selectedId !== null && findStickerById(selectedId)) ||
+        (stickers.length > 0 ? stickers[stickers.length - 1] : null);
+      if (keepSrc) {
+        lastUsedSource = {
+          key: keepSrc.sourceKey,
+          name: keepSrc.sourceName,
+          decoded: keepSrc.decoded,
+          canvas: keepSrc.canvas,
+          whiteMask: keepSrc.whiteMask,
+        };
+      }
       stickers = [];
       selectedId = null;
       activeInteraction = null;
-      rotatingBadge = null;
-      ensureInitialStickerIfReady();
+      transformBadge = null;
+
+      if (baseCanvas && lastUsedSource) {
+        const item = createItemFromSource(lastUsedSource, 0.5, 0.5);
+        stickers.push(item);
+        selectedId = item.id;
+      }
       notifyChange();
       render();
     }
@@ -273,7 +510,7 @@
       if (!baseDecoded || cw <= 4 || ch <= 4) {
         return { x: 0, y: 0, w: 0, h: 0, scale: 1 };
       }
-      const pad = 16;
+      const pad = 18;
       const availW = Math.max(20, cw - pad * 2);
       const availH = Math.max(20, ch - pad * 2);
       const scale = Math.min(availW / baseDecoded.width, availH / baseDecoded.height);
@@ -292,8 +529,8 @@
       const baseDims = computeStickerBasePixels(
         baseDecoded.width,
         baseDecoded.height,
-        stickerDecoded.width,
-        stickerDecoded.height,
+        item.decoded.width,
+        item.decoded.height,
         item.sizeRatio
       );
       const sx = imageRect.x + item.cx * imageRect.w;
@@ -303,14 +540,12 @@
       const actualHw = sw / 2;
       const actualHh = sh / 2;
       const minHalf = Math.min(actualHw, actualHh);
-      // 贴纸较小时自动外移控制框手柄，防误触删除按钮
       const handlePad = minHalf < 36 ? Math.min(24, 36 - minHalf) : 0;
       const boxHw = actualHw + handlePad;
       const boxHh = actualHh + handlePad;
       const rad = (item.angleDeg * Math.PI) / 180;
       const cos = Math.cos(rad);
       const sin = Math.sin(rad);
-      const stemLen = isCoarsePointer() ? 32 : 26;
 
       function toCanvas(lx, ly) {
         return {
@@ -341,9 +576,7 @@
         toCanvas: toCanvas,
         toLocal: toLocal,
         deletePos: toCanvas(boxHw, -boxHh),
-        resizePos: toCanvas(boxHw, boxHh),
-        stemStart: toCanvas(0, -boxHh),
-        rotatePos: toCanvas(0, -boxHh - stemLen),
+        transformPos: toCanvas(boxHw, boxHh),
       };
     }
 
@@ -359,7 +592,7 @@
       const cols = Math.ceil(w / tile);
       const rows = Math.ceil(h / tile);
       for (let r = 0; r < rows; r++) {
-        for (let c = (r % 2); c < cols; c += 2) {
+        for (let c = r % 2; c < cols; c += 2) {
           ctx.fillRect(x + c * tile, y + r * tile, tile, tile);
         }
       }
@@ -371,7 +604,7 @@
       ctx.beginPath();
       ctx.arc(pos.x, pos.y, radius, 0, Math.PI * 2);
       ctx.fillStyle = fill;
-      ctx.shadowColor = "rgba(15, 23, 42, 0.22)";
+      ctx.shadowColor = "rgba(15, 23, 42, 0.24)";
       ctx.shadowBlur = 5;
       ctx.shadowOffsetY = 1.5;
       ctx.fill();
@@ -385,7 +618,7 @@
     function drawSelectionOverlay(ctx, item) {
       const g = getStickerGeometry(item);
       const coarse = isCoarsePointer();
-      const handleR = coarse ? 12 : 10.5;
+      const handleR = coarse ? 12.5 : 11;
 
       // 1. 樱花粉虚线选中框
       ctx.save();
@@ -402,58 +635,14 @@
       ctx.setLineDash([]);
       ctx.restore();
 
-      // 2. 顶部旋转杆连线
-      ctx.save();
-      ctx.beginPath();
-      ctx.moveTo(g.stemStart.x, g.stemStart.y);
-      ctx.lineTo(g.rotatePos.x, g.rotatePos.y);
-      ctx.strokeStyle = "rgba(255, 255, 255, 0.9)";
-      ctx.lineWidth = 3.2;
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(g.stemStart.x, g.stemStart.y);
-      ctx.lineTo(g.rotatePos.x, g.rotatePos.y);
-      ctx.strokeStyle = "#EC4899";
-      ctx.lineWidth = 1.8;
-      ctx.stroke();
-      ctx.restore();
-
-      // 3. 顶部旋转手柄
-      const isSnapped = Boolean(rotatingBadge && rotatingBadge.snapped);
-      drawHandleCircle(
-        ctx,
-        g.rotatePos,
-        handleR,
-        isSnapped ? "#FCE7F3" : "#FFFFFF",
-        isSnapped ? "#DB2777" : "#EC4899",
-        2
-      );
-      ctx.save();
-      ctx.translate(g.rotatePos.x, g.rotatePos.y);
-      ctx.strokeStyle = "#DB2777";
-      ctx.lineWidth = 1.6;
-      ctx.lineCap = "round";
-      ctx.beginPath();
-      ctx.arc(0, 0, handleR * 0.44, -Math.PI * 0.7, Math.PI * 0.65);
-      ctx.stroke();
-      // 小箭头
-      const ax = Math.cos(Math.PI * 0.65) * handleR * 0.44;
-      const ay = Math.sin(Math.PI * 0.65) * handleR * 0.44;
-      ctx.beginPath();
-      ctx.moveTo(ax - 2.6, ay - 0.5);
-      ctx.lineTo(ax + 0.5, ay + 0.2);
-      ctx.lineTo(ax - 0.5, ay - 3.2);
-      ctx.stroke();
-      ctx.restore();
-
-      // 4. 右上角删除按钮 ×
+      // 2. 右上角删除按钮 ×
       drawHandleCircle(ctx, g.deletePos, handleR, "#E11D48", "#FFFFFF", 2);
       ctx.save();
       ctx.translate(g.deletePos.x, g.deletePos.y);
       ctx.strokeStyle = "#FFFFFF";
       ctx.lineWidth = 2;
       ctx.lineCap = "round";
-      const d = handleR * 0.36;
+      const d = handleR * 0.35;
       ctx.beginPath();
       ctx.moveTo(-d, -d);
       ctx.lineTo(d, d);
@@ -462,42 +651,72 @@
       ctx.stroke();
       ctx.restore();
 
-      // 5. 右下角等比缩放手柄
-      drawHandleCircle(ctx, g.resizePos, handleR, "#FFFFFF", "#EC4899", 2);
+      // 3. 右下角【缩放 + 旋转合一】手柄（直观双向缩放+旋转圆弧双意图标）
+      const isSnapped = Boolean(transformBadge && transformBadge.snapped);
+      drawHandleCircle(
+        ctx,
+        g.transformPos,
+        handleR,
+        isSnapped ? "#FCE7F3" : "#FFFFFF",
+        isSnapped ? "#DB2777" : "#EC4899",
+        2
+      );
       ctx.save();
-      ctx.translate(g.resizePos.x, g.resizePos.y);
-      ctx.rotate(g.rad);
+      ctx.translate(g.transformPos.x, g.transformPos.y);
       ctx.strokeStyle = "#DB2777";
-      ctx.lineWidth = 1.7;
+      ctx.lineWidth = 1.65;
       ctx.lineCap = "round";
       ctx.lineJoin = "round";
-      const r = handleR * 0.38;
+      // 外弧表示旋转
+      const arcR = handleR * 0.5;
       ctx.beginPath();
-      ctx.moveTo(-r, -r);
-      ctx.lineTo(r, r);
-      ctx.moveTo(r - 3.5, r);
-      ctx.lineTo(r, r);
-      ctx.lineTo(r, r - 3.5);
-      ctx.moveTo(-r + 3.5, -r);
-      ctx.lineTo(-r, -r);
-      ctx.lineTo(-r, -r + 3.5);
+      ctx.arc(0, 0, arcR, -Math.PI * 0.82, Math.PI * 0.18);
+      ctx.stroke();
+      // 右上旋转小箭头
+      const ax = Math.cos(Math.PI * 0.18) * arcR;
+      const ay = Math.sin(Math.PI * 0.18) * arcR;
+      ctx.beginPath();
+      ctx.moveTo(ax - 2.6, ay - 2.2);
+      ctx.lineTo(ax + 0.5, ay + 0.2);
+      ctx.lineTo(ax - 2.8, ay + 1.6);
+      ctx.stroke();
+      // 内对角双向线段表示缩放
+      const sr = handleR * 0.26;
+      ctx.beginPath();
+      ctx.moveTo(-sr, -sr);
+      ctx.lineTo(sr, sr);
+      ctx.moveTo(sr - 2.4, sr);
+      ctx.lineTo(sr, sr);
+      ctx.lineTo(sr, sr - 2.4);
       ctx.stroke();
       ctx.restore();
 
-      // 6. 旋转角度吸附实时气泡
-      if (rotatingBadge) {
+      // 4. 缩放/旋转角度实时吸附提示气泡
+      if (transformBadge) {
         const text =
-          (rotatingBadge.snapped ? "✦ " : "") + Math.round(rotatingBadge.angle) + "°";
+          (transformBadge.snapped ? "✦ " : "") + Math.round(transformBadge.angle) + "°";
         ctx.save();
         ctx.font = "600 11px system-ui, -apple-system, sans-serif";
         const tw = ctx.measureText(text).width;
         const bw = tw + 14;
         const bh = 21;
-        const bx = clamp(g.rotatePos.x - bw / 2, 6, Math.max(6, viewWidth - bw - 6));
-        const by = clamp(g.rotatePos.y - handleR - bh - 6, 6, Math.max(6, viewHeight - bh - 6));
-        ctx.fillStyle = rotatingBadge.snapped ? "#DB2777" : "rgba(24, 24, 27, 0.84)";
+        const bx = clamp(
+          g.transformPos.x + handleR + 6,
+          6,
+          Math.max(6, viewWidth - bw - 6)
+        );
+        const by = clamp(
+          g.transformPos.y - bh / 2,
+          6,
+          Math.max(6, viewHeight - bh - 6)
+        );
+        ctx.fillStyle = transformBadge.snapped ? "#DB2777" : "rgba(24, 24, 27, 0.84)";
         ctx.beginPath();
-        ctx.roundRect ? ctx.roundRect(bx, by, bw, bh, 999) : ctx.rect(bx, by, bw, bh);
+        if (typeof ctx.roundRect === "function") {
+          ctx.roundRect(bx, by, bw, bh, 999);
+        } else {
+          ctx.rect(bx, by, bw, bh);
+        }
         ctx.fill();
         ctx.fillStyle = "#FFFFFF";
         ctx.textAlign = "center";
@@ -505,6 +724,45 @@
         ctx.fillText(text, bx + bw / 2, by + bh / 2 + 0.5);
         ctx.restore();
       }
+    }
+
+    function drawDropPreviewOverlay(ctx) {
+      if (!dropPreview || !baseCanvas) return;
+      const x = dropPreview.canvasX;
+      const y = dropPreview.canvasY;
+      ctx.save();
+      // 柔和落点光晕与虚线圆环
+      ctx.beginPath();
+      ctx.arc(x, y, 30, 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(236, 72, 153, 0.14)";
+      ctx.fill();
+      ctx.setLineDash([5, 4]);
+      ctx.strokeStyle = "#EC4899";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      if (dropPreview.canvas) {
+        ctx.globalAlpha = 0.72;
+        const aspect = dropPreview.canvas.width / Math.max(1, dropPreview.canvas.height);
+        let pw = 52;
+        let ph = 52;
+        if (aspect >= 1) ph = 52 / aspect;
+        else pw = 52 * aspect;
+        ctx.drawImage(dropPreview.canvas, x - pw / 2, y - ph / 2, pw, ph);
+        ctx.globalAlpha = 1;
+      }
+
+      // 十字准星
+      ctx.strokeStyle = "#DB2777";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(x - 7, y);
+      ctx.lineTo(x + 7, y);
+      ctx.moveTo(x, y - 7);
+      ctx.lineTo(x, y + 7);
+      ctx.stroke();
+      ctx.restore();
     }
 
     function syncCanvasSize() {
@@ -550,8 +808,8 @@
       ctx.imageSmoothingQuality = "high";
       ctx.drawImage(baseCanvas, imageRect.x, imageRect.y, imageRect.w, imageRect.h);
 
-      // 贴纸层（严格裁切到原图 B 区域，确保所见即所得）
-      if (stickerCanvas && stickers.length > 0) {
+      // 贴纸层（严格裁切于原图 B 内，所见即所得）
+      if (stickers.length > 0) {
         ctx.save();
         ctx.beginPath();
         ctx.rect(imageRect.x, imageRect.y, imageRect.w, imageRect.h);
@@ -559,11 +817,29 @@
         for (let i = 0; i < stickers.length; i++) {
           const item = stickers[i];
           const g = getStickerGeometry(item);
+          const baseStrokePx = computeStrokeBasePixels(
+            baseDecoded.width,
+            baseDecoded.height,
+            item.strokeWidth
+          );
+          const dispStrokePx = baseStrokePx * imageRect.scale;
+          const stroked = getCachedPreviewStroked(item, g.sw, g.sh, dispStrokePx);
+
           ctx.save();
           ctx.translate(g.sx, g.sy);
           ctx.rotate(g.rad);
           if (item.flipX) ctx.scale(-1, 1);
-          ctx.drawImage(stickerCanvas, -g.actualHw, -g.actualHh, g.sw, g.sh);
+          if (stroked.pad > 0) {
+            ctx.drawImage(
+              stroked.canvas,
+              -g.actualHw - stroked.pad,
+              -g.actualHh - stroked.pad,
+              g.sw + stroked.pad * 2,
+              g.sh + stroked.pad * 2
+            );
+          } else {
+            ctx.drawImage(item.canvas, -g.actualHw, -g.actualHh, g.sw, g.sh);
+          }
           ctx.restore();
         }
         ctx.restore();
@@ -579,22 +855,27 @@
         Math.max(0, imageRect.h - 1)
       );
 
-      // 选中态手柄叠加层（绘制在裁切之外，防止贴纸贴边时手柄被截断）
-      if (stickerCanvas && selectedId !== null) {
+      // 选中态三控手柄叠加层
+      if (selectedId !== null) {
         const sel = findStickerById(selectedId);
         if (sel) {
           drawSelectionOverlay(ctx, sel);
         }
       }
 
+      // 拖拽投放落点跟随预览
+      drawDropPreviewOverlay(ctx);
+
       ctx.restore();
     }
 
-    function getCanvasPointerPos(ev) {
+    function getCanvasPosFromClient(clientX, clientY) {
       const rect = canvas.getBoundingClientRect();
       return {
-        x: ev.clientX - rect.left,
-        y: ev.clientY - rect.top,
+        x: clientX - rect.left,
+        y: clientY - rect.top,
+        width: rect.width,
+        height: rect.height,
       };
     }
 
@@ -602,11 +883,21 @@
       return Math.hypot(a.x - b.x, a.y - b.y);
     }
 
-    function hitTest(pos, isTouch) {
-      if (!baseCanvas || !stickerCanvas) return { kind: "none" };
-      const handleHitR = isTouch ? 22 : 14;
+    function isInsideImageRect(pos) {
+      if (!baseCanvas || imageRect.w <= 0 || imageRect.h <= 0) return false;
+      return (
+        pos.x >= imageRect.x &&
+        pos.x <= imageRect.x + imageRect.w &&
+        pos.y >= imageRect.y &&
+        pos.y <= imageRect.y + imageRect.h
+      );
+    }
 
-      // 1. 优先命中当前选中贴纸的手柄
+    function hitTest(pos, isTouch) {
+      if (!baseCanvas || stickers.length === 0) return { kind: "none" };
+      const handleHitR = isTouch ? 24 : 15;
+
+      // 1. 优先命中当前选中贴纸的两个角手柄（右上删除 / 右下缩放旋转合一）
       if (selectedId !== null) {
         const sel = findStickerById(selectedId);
         if (sel) {
@@ -614,11 +905,8 @@
           if (dist(pos, g.deletePos) <= handleHitR) {
             return { kind: "delete", item: sel, geom: g };
           }
-          if (dist(pos, g.resizePos) <= handleHitR) {
-            return { kind: "resize", item: sel, geom: g };
-          }
-          if (dist(pos, g.rotatePos) <= handleHitR) {
-            return { kind: "rotate", item: sel, geom: g };
+          if (dist(pos, g.transformPos) <= handleHitR) {
+            return { kind: "transform", item: sel, geom: g };
           }
         }
       }
@@ -639,6 +927,12 @@
       return { kind: "none" };
     }
 
+    function isInteractiveTouchPoint(pos) {
+      if (!baseCanvas) return false;
+      if (hitTest(pos, true).kind !== "none") return true;
+      return isInsideImageRect(pos);
+    }
+
     function bringToFront(itemId) {
       const idx = stickers.findIndex(function (s) {
         return s.id === itemId;
@@ -652,8 +946,7 @@
     function updateCursorForHit(hit) {
       let next = "default";
       if (hit.kind === "delete") next = "pointer";
-      else if (hit.kind === "resize") next = "nwse-resize";
-      else if (hit.kind === "rotate") next = "grab";
+      else if (hit.kind === "transform") next = "nwse-resize";
       else if (hit.kind === "body") next = "move";
       if (next !== hoverCursor) {
         hoverCursor = next;
@@ -661,15 +954,62 @@
       }
     }
 
+    // ---- 精准手机滑屏判定：仅在命中原图 B / 贴纸 / 手柄时阻止默认滚动 ----
+    canvas.addEventListener(
+      "touchstart",
+      function (ev) {
+        if (!ev.touches || ev.touches.length !== 1) {
+          touchScrollLocked = false;
+          return;
+        }
+        const t = ev.touches[0];
+        const pos = getCanvasPosFromClient(t.clientX, t.clientY);
+        if (isInteractiveTouchPoint(pos)) {
+          touchScrollLocked = true;
+          ev.preventDefault();
+        } else {
+          touchScrollLocked = false;
+        }
+      },
+      { passive: false }
+    );
+
+    canvas.addEventListener(
+      "touchmove",
+      function (ev) {
+        if (touchScrollLocked || activeInteraction !== null) {
+          ev.preventDefault();
+        }
+      },
+      { passive: false }
+    );
+
+    canvas.addEventListener("touchend", function () {
+      touchScrollLocked = false;
+    });
+    canvas.addEventListener("touchcancel", function () {
+      touchScrollLocked = false;
+    });
+
     canvas.addEventListener("pointerdown", function (ev) {
       if (ev.button !== undefined && ev.button !== 0 && ev.pointerType === "mouse") {
         return;
       }
-      if (!baseCanvas || !stickerCanvas) return;
+      if (!baseCanvas) return;
 
       const isTouch = ev.pointerType !== "mouse";
-      const pos = getCanvasPointerPos(ev);
+      const pos = getCanvasPosFromClient(ev.clientX, ev.clientY);
       const hit = hitTest(pos, isTouch);
+
+      // 触摸在原图 B 以外空白边距且未命中任何贴纸/手柄：直接放行给浏览器上下滑屏，并取消选中
+      if (isTouch && hit.kind === "none" && !isInsideImageRect(pos)) {
+        if (selectedId !== null) {
+          selectedId = null;
+          notifyChange();
+          render();
+        }
+        return;
+      }
 
       try {
         canvas.focus({ preventScroll: true });
@@ -681,30 +1021,21 @@
         return;
       }
 
-      if (hit.kind === "resize") {
+      if (hit.kind === "transform") {
         ev.preventDefault();
         const startDist = Math.max(8, Math.hypot(pos.x - hit.geom.sx, pos.y - hit.geom.sy));
+        const startPointerAngle =
+          (Math.atan2(pos.y - hit.geom.sy, pos.x - hit.geom.sx) * 180) / Math.PI;
         activeInteraction = {
-          type: "resize",
+          type: "transform",
           pointerId: ev.pointerId,
           stickerId: hit.item.id,
           startDist: startDist,
+          startPointerAngle: startPointerAngle,
           startSizeRatio: hit.item.sizeRatio,
+          startAngleDeg: hit.item.angleDeg,
         };
-        try {
-          canvas.setPointerCapture(ev.pointerId);
-        } catch (_e) {}
-        return;
-      }
-
-      if (hit.kind === "rotate") {
-        ev.preventDefault();
-        activeInteraction = {
-          type: "rotate",
-          pointerId: ev.pointerId,
-          stickerId: hit.item.id,
-        };
-        rotatingBadge = {
+        transformBadge = {
           angle: hit.item.angleDeg,
           snapped: false,
         };
@@ -735,7 +1066,7 @@
         return;
       }
 
-      // 点击空白处取消选中
+      // 点击原图 B 空白处取消选中
       if (selectedId !== null) {
         selectedId = null;
         notifyChange();
@@ -744,7 +1075,7 @@
     });
 
     canvas.addEventListener("pointermove", function (ev) {
-      const pos = getCanvasPointerPos(ev);
+      const pos = getCanvasPosFromClient(ev.clientX, ev.clientY);
       if (!activeInteraction) {
         if (ev.pointerType === "mouse") {
           updateCursorForHit(hitTest(pos, false));
@@ -761,11 +1092,10 @@
       if (activeInteraction.type === "move") {
         const targetSx = pos.x - activeInteraction.offsetX;
         const targetSy = pos.y - activeInteraction.offsetY;
-        // 允许贴纸部分探出原图边缘（边缘遮挡场景很常见），但中心限制在 [-0.15, 1.15] 防止拖丢
         item.cx = clamp((targetSx - imageRect.x) / imageRect.w, -0.15, 1.15);
         item.cy = clamp((targetSy - imageRect.y) / imageRect.h, -0.15, 1.15);
         render();
-      } else if (activeInteraction.type === "resize") {
+      } else if (activeInteraction.type === "transform") {
         const g = getStickerGeometry(item);
         const curDist = Math.max(6, Math.hypot(pos.x - g.sx, pos.y - g.sy));
         const factor = curDist / activeInteraction.startDist;
@@ -774,13 +1104,16 @@
           MIN_SIZE_RATIO,
           MAX_SIZE_RATIO
         );
-        render();
-      } else if (activeInteraction.type === "rotate") {
-        const g = getStickerGeometry(item);
-        const rawDeg = (Math.atan2(pos.y - g.sy, pos.x - g.sx) * 180) / Math.PI + 90;
-        const snapped = snapAngleDeg(rawDeg, SNAP_THRESHOLD_DEG);
+
+        const curPointerAngle =
+          (Math.atan2(pos.y - g.sy, pos.x - g.sx) * 180) / Math.PI;
+        const deltaAngle = curPointerAngle - activeInteraction.startPointerAngle;
+        const snapped = snapAngleDeg(
+          activeInteraction.startAngleDeg + deltaAngle,
+          SNAP_THRESHOLD_DEG
+        );
         item.angleDeg = snapped.angle;
-        rotatingBadge = {
+        transformBadge = {
           angle: snapped.angle,
           snapped: snapped.snapped,
         };
@@ -794,7 +1127,8 @@
         canvas.releasePointerCapture(ev.pointerId);
       } catch (_e) {}
       activeInteraction = null;
-      rotatingBadge = null;
+      touchScrollLocked = false;
+      transformBadge = null;
       hoverCursor = "default";
       canvas.style.cursor = "default";
       render();
@@ -803,11 +1137,11 @@
     canvas.addEventListener("pointerup", finishPointerInteraction);
     canvas.addEventListener("pointercancel", finishPointerInteraction);
 
-    // 鼠标滚轮微调当前选中贴纸大小
+    // PC 鼠标滚轮微调当前选中贴纸大小
     canvas.addEventListener(
       "wheel",
       function (ev) {
-        if (selectedId === null || !baseCanvas || !stickerCanvas) return;
+        if (selectedId === null || !baseCanvas) return;
         const item = findStickerById(selectedId);
         if (!item) return;
         ev.preventDefault();
@@ -832,7 +1166,6 @@
       ) {
         return;
       }
-      // 仅当贴图编辑画布可见时生效
       if (!canvas.offsetParent) return;
       ev.preventDefault();
       deleteSelected();
@@ -846,15 +1179,52 @@
     }
     window.addEventListener("resize", render);
 
+    // ---- 外部拖拽预设贴图精准投放 API ----
+    function screenPointToCanvasInfo(clientX, clientY) {
+      const pos = getCanvasPosFromClient(clientX, clientY);
+      const insideCanvas =
+        pos.x >= 0 && pos.x <= pos.width && pos.y >= 0 && pos.y <= pos.height;
+      const insideImage = isInsideImageRect(pos);
+      let cx = 0.5;
+      let cy = 0.5;
+      if (baseCanvas && imageRect.w > 0 && imageRect.h > 0) {
+        cx = clamp((pos.x - imageRect.x) / imageRect.w, 0.02, 0.98);
+        cy = clamp((pos.y - imageRect.y) / imageRect.h, 0.02, 0.98);
+      }
+      return {
+        insideCanvas: insideCanvas,
+        insideImage: insideImage,
+        canvasX: pos.x,
+        canvasY: pos.y,
+        cx: cx,
+        cy: cy,
+      };
+    }
+
+    function setDropPreview(previewInfo) {
+      dropPreview = previewInfo || null;
+      render();
+    }
+
+    function dropStickerAtClientPoint(source, clientX, clientY) {
+      const info = screenPointToCanvasInfo(clientX, clientY);
+      dropPreview = null;
+      if (!info.insideCanvas) {
+        render();
+        return null;
+      }
+      return addStickerWithSource(source, { cx: info.cx, cy: info.cy });
+    }
+
     /**
-     * 按原图 B 的原始高清像素分辨率合成最终表图 RGBA（超界自动裁切）。
+     * 按原图 B 的原始高清像素分辨率合成全部贴纸（含等比换算后的纯白轮廓描边，超界自动裁切）。
      */
     function composeHighResCoverRgba() {
-      if (!baseDecoded || !baseCanvas || !stickerDecoded || !stickerCanvas) {
-        throw new Error("请先导入贴纸图 A 与原图 B");
+      if (!baseDecoded || !baseCanvas) {
+        throw new Error("请先导入原图 B");
       }
       if (stickers.length === 0) {
-        throw new Error("画布中当前没有贴纸，请先点击“+ 增加贴纸”");
+        throw new Error("画布中当前没有贴纸，请先从贴图库选择或导入贴纸");
       }
 
       const w = baseDecoded.width;
@@ -866,32 +1236,55 @@
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = "high";
 
-      // 1. 先绘制完整原图 B
+      // 1. 绘制完整原图 B
       ctx.drawImage(baseCanvas, 0, 0, w, h);
 
-      // 2. 按图层顺序绘制全部贴纸（Canvas 边界天然裁切超出原图 B 的部分）
+      // 2. 按图层顺序绘制全部独立贴纸（含纯白 Alpha 外轮廓描边，超界天然裁切）
       for (let i = 0; i < stickers.length; i++) {
         const item = stickers[i];
         const dims = computeStickerBasePixels(
           w,
           h,
-          stickerDecoded.width,
-          stickerDecoded.height,
+          item.decoded.width,
+          item.decoded.height,
           item.sizeRatio
         );
+        const strokePx = computeStrokeBasePixels(w, h, item.strokeWidth);
+        const stroked =
+          strokePx > 0
+            ? buildStrokedStickerCanvas(
+                item.canvas,
+                item.whiteMask,
+                dims.width,
+                dims.height,
+                strokePx,
+                true
+              )
+            : { canvas: item.canvas, pad: 0 };
+
         ctx.save();
         ctx.translate(item.cx * w, item.cy * h);
         ctx.rotate((item.angleDeg * Math.PI) / 180);
         if (item.flipX) {
           ctx.scale(-1, 1);
         }
-        ctx.drawImage(
-          stickerCanvas,
-          -dims.width / 2,
-          -dims.height / 2,
-          dims.width,
-          dims.height
-        );
+        if (stroked.pad > 0) {
+          ctx.drawImage(
+            stroked.canvas,
+            -dims.width / 2 - stroked.pad,
+            -dims.height / 2 - stroked.pad,
+            dims.width + stroked.pad * 2,
+            dims.height + stroked.pad * 2
+          );
+        } else {
+          ctx.drawImage(
+            item.canvas,
+            -dims.width / 2,
+            -dims.height / 2,
+            dims.width,
+            dims.height
+          );
+        }
         ctx.restore();
       }
 
@@ -904,11 +1297,15 @@
 
     return {
       setBaseDecoded: setBaseDecoded,
-      setStickerDecoded: setStickerDecoded,
-      addSticker: addSticker,
+      addStickerWithSource: addStickerWithSource,
+      duplicateLastOrSelected: duplicateLastOrSelected,
+      setSelectedStrokeWidth: setSelectedStrokeWidth,
       flipSelected: flipSelected,
       deleteSelected: deleteSelected,
       resetStickers: resetStickers,
+      screenPointToCanvasInfo: screenPointToCanvasInfo,
+      setDropPreview: setDropPreview,
+      dropStickerAtClientPoint: dropStickerAtClientPoint,
       render: render,
       composeHighResCoverRgba: composeHighResCoverRgba,
       getCount: function () {
@@ -917,9 +1314,23 @@
       hasSelected: function () {
         return selectedId !== null && findStickerById(selectedId) !== null;
       },
+      getSelectedStrokeWidth: function () {
+        const sel = findStickerById(selectedId);
+        return sel ? sel.strokeWidth : defaultStrokeWidth;
+      },
       getStickersSnapshot: function () {
         return stickers.map(function (s) {
-          return Object.assign({}, s);
+          return {
+            id: s.id,
+            sourceKey: s.sourceKey,
+            sourceName: s.sourceName,
+            cx: s.cx,
+            cy: s.cy,
+            sizeRatio: s.sizeRatio,
+            angleDeg: s.angleDeg,
+            flipX: s.flipX,
+            strokeWidth: s.strokeWidth,
+          };
         });
       },
     };
@@ -931,10 +1342,15 @@
     MAX_SIZE_RATIO: MAX_SIZE_RATIO,
     STAGGER_STEP: STAGGER_STEP,
     SNAP_THRESHOLD_DEG: SNAP_THRESHOLD_DEG,
+    MIN_STROKE_WIDTH: MIN_STROKE_WIDTH,
+    MAX_STROKE_WIDTH: MAX_STROKE_WIDTH,
+    clampStrokeWidth: clampStrokeWidth,
     normalizeAngleDeg: normalizeAngleDeg,
     snapAngleDeg: snapAngleDeg,
     computeStickerBasePixels: computeStickerBasePixels,
+    computeStrokeBasePixels: computeStrokeBasePixels,
     computeNextStaggerPosition: computeNextStaggerPosition,
+    computeCenterAddPosition: computeCenterAddPosition,
     create: createStickerEditor,
   };
 })(typeof window !== "undefined" ? window : globalThis);

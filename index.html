@@ -3,20 +3,20 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>凯酱 APNG图片伪装工具 v2.0</title>
-  <link rel="icon" type="image/png" href="logo.png?v=2.0" />
-  <link rel="apple-touch-icon" href="logo.png?v=2.0" />
-  <link rel="stylesheet" href="style.css?v=2.0" />
+  <title>凯酱 APNG图片伪装工具 v2.2</title>
+  <link rel="icon" type="image/png" href="logo.png?v=2.2" />
+  <link rel="apple-touch-icon" href="logo.png?v=2.2" />
+  <link rel="stylesheet" href="style.css?v=2.2" />
 </head>
 <body>
   <div id="appShell" class="app-shell">
     <header class="top-bar">
       <h1 class="app-title">
         <span class="brand-emblem">
-          <img class="brand-logo" src="logo.png?v=2.0" alt="IMG-Cloak Logo" width="28" height="28" />
+          <img class="brand-logo" src="logo.png?v=2.2" alt="IMG-Cloak Logo" width="28" height="28" />
         </span>
         <span>凯酱 APNG图片伪装工具</span>
-        <span class="version-pill">v2.0 纯前端离线版</span>
+        <span class="version-pill">v2.2 纯前端离线版</span>
       </h1>
       <div class="top-bar-right">
         <div id="envHint" class="env-hint">全部图像均在浏览器本地处理</div>
@@ -45,10 +45,36 @@
           <span>伪装模块 · 生成 APNG</span>
         </h2>
 
-        <!-- 伪装模式胶囊切换（整图伪装 / 贴图伪装） -->
+        <!-- 伪装模式全宽分段开关（带平滑滑动指示层：整图伪装 / 贴图伪装） -->
         <div id="cloakModeSwitch" class="mode-switch-bar" role="tablist" aria-label="伪装模式切换">
-          <button id="modeFullBtn" type="button" class="mode-pill-btn is-active" role="tab" aria-selected="true" data-mode="full">整图伪装</button>
-          <button id="modeStickerBtn" type="button" class="mode-pill-btn" role="tab" aria-selected="false" data-mode="sticker">贴图伪装（高级微调）</button>
+          <span class="mode-switch-slider" aria-hidden="true"></span>
+          <button id="modeFullBtn" type="button" class="mode-pill-btn is-active" role="tab" aria-selected="true" data-mode="full">
+            <span class="mode-btn-icon" aria-hidden="true">
+              <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="2.5" y="3.5" width="11" height="10" rx="2.2" />
+                <path d="M6.5 16.5h9a2 2 0 0 0 2-2v-7" />
+                <circle cx="6.2" cy="7.2" r="1.1" fill="currentColor" stroke="none" />
+                <path d="M3.5 11.5l2.8-2.6 2.3 2.1 1.7-1.5 2.7 2.5" />
+              </svg>
+            </span>
+            <span class="mode-btn-copy">
+              <span class="mode-btn-title">整图伪装</span>
+              <span class="mode-btn-sub">经典双图模式</span>
+            </span>
+          </button>
+          <button id="modeStickerBtn" type="button" class="mode-pill-btn" role="tab" aria-selected="false" data-mode="sticker">
+            <span class="mode-btn-icon" aria-hidden="true">
+              <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M10 2.6l1.7 4.2 4.3 1.7-4.3 1.7-1.7 4.2-1.7-4.2-4.3-1.7 4.3-1.7L10 2.6z" />
+                <path d="M15.8 12.8l.7 1.7 1.7.7-1.7.7-.7 1.7-.7-1.7-1.7-.7 1.7-.7.7-1.7z" />
+                <path d="M4.2 13.4l.5 1.2 1.2.5-1.2.5-.5 1.2-.5-1.2-1.2-.5 1.2-.5.5-1.2z" />
+              </svg>
+            </span>
+            <span class="mode-btn-copy">
+              <span class="mode-btn-title">贴图伪装</span>
+              <span class="mode-btn-sub">高级微调</span>
+            </span>
+          </button>
         </div>
 
         <div class="workspace-grid">
@@ -127,23 +153,62 @@
             </div>
           </div>
 
-          <!-- 中列：贴图伪装实时编辑画布（仅贴图模式显示） -->
-          <div id="stickerEditorCol" class="workspace-col cloak-editor-col is-hidden">
+          <!-- 中列：预设贴图库（上方） + 贴图伪装实时编辑画布 + 工具条（仅贴图模式显示，支持全屏放大专注编辑） -->
+          <div id="stickerEditorCol" class="workspace-col cloak-editor-col" aria-hidden="true">
             <div class="box-block tall-box sticker-editor-block">
-              <div class="section-header">
+              <!-- 全屏放大模式专属顶栏（仅全屏时显示） -->
+              <div id="stickerFullscreenBar" class="sticker-fullscreen-bar">
+                <div class="sticker-fs-title">
+                  <span class="panel-accent-bar" aria-hidden="true"></span>
+                  <span>贴图伪装 · 全屏专注编辑</span>
+                  <span class="section-inline-note">（拖拽或点击上方贴纸投放 · Esc 退出）</span>
+                </div>
+                <button id="exitFullscreenCanvasBtn" type="button" class="btn-exit-fullscreen">
+                  <svg class="btn-icon" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M3.5 8.5L6.5 11.5L12.5 5" />
+                  </svg>
+                  <span>完成 / 退出放大</span>
+                </button>
+              </div>
+
+              <!-- 预设贴图横向滚动库（位于实时编辑画布正上方，与左侧贴纸图 A 齐平；支持拖拽投放与单击添加） -->
+              <div id="stickerPresetSection" class="sticker-preset-bar is-hidden">
+                <div class="sticker-preset-head">
+                  <span class="sticker-preset-label">预设贴图库</span>
+                  <span class="sticker-preset-tip">拖动贴纸到下方画布精准投放，或单击添加</span>
+                  <span id="stickerPresetCount" class="sticker-preset-count">0 张</span>
+                </div>
+                <div id="stickerPresetTrack" class="sticker-preset-track" role="listbox" aria-label="预设贴图库"></div>
+              </div>
+
+              <div class="section-header section-header-editor">
                 <div class="section-title-group section-title-wrap">
                   <span class="section-label">实时编辑画布</span>
-                  <span class="section-inline-note">（拖动移动 · 右下缩放 · 顶部旋转）</span>
+                  <span class="section-inline-note">（拖动移动 · 右下角缩放/旋转 · 右上角删除）</span>
                 </div>
+                <button id="expandCanvasBtn" type="button" class="btn-expand-canvas" title="进入全屏专注编辑画布">
+                  <svg class="btn-icon" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M2.5 6V2.5H6" />
+                    <path d="M13.5 6V2.5H10" />
+                    <path d="M2.5 10V13.5H6" />
+                    <path d="M13.5 10V13.5H10" />
+                  </svg>
+                  <span>放大画布</span>
+                </button>
               </div>
               <div class="sticker-canvas-wrap">
                 <canvas id="stickerEditorCanvas" class="sticker-canvas" tabindex="0" aria-label="贴图伪装实时编辑画布"></canvas>
-                <div id="stickerCanvasEmpty" class="sticker-canvas-empty">请先在左侧导入贴纸图 A 与原图 B</div>
+                <div id="stickerCanvasEmpty" class="sticker-canvas-empty">请先在左侧导入原图 B，再从上方贴图库点击或拖入贴纸</div>
               </div>
               <div class="sticker-toolbar">
                 <div class="sticker-toolbar-left">
-                  <button id="addStickerBtn" type="button" class="btn-sticker-add" disabled>+ 增加贴纸</button>
+                  <button id="addStickerBtn" type="button" class="btn-sticker-add" disabled title="复制当前选中贴纸（未选中则复制最近一张）并错位摆放">复制上一张</button>
                   <span id="stickerCountBadge" class="sticker-count-badge">贴纸：0</span>
+                </div>
+                <div class="sticker-stroke-group" title="按贴纸透明轮廓生成纯白外描边（0~20）">
+                  <label class="sticker-stroke-label" for="stickerStrokeRange">白边</label>
+                  <input id="stickerStrokeRange" class="sticker-stroke-slider" type="range" min="0" max="20" step="1" value="0" disabled />
+                  <span id="stickerStrokeValue" class="sticker-stroke-value">0</span>
                 </div>
                 <div class="sticker-toolbar-right">
                   <button id="flipStickerBtn" type="button" class="btn-sticker-tool" disabled title="水平镜像翻转当前选中的贴纸">
@@ -169,10 +234,14 @@
           <!-- 右列：伪装图结果预览 -->
           <div class="workspace-col cloak-preview-col">
             <div class="box-block tall-box">
-              <div class="section-header">
+              <div class="section-header section-header-preview">
                 <div class="section-title-group section-title-wrap">
                   <span class="section-label">伪装图预览</span>
-                  <span class="section-inline-note">（网页预览可能显示里图，保存及发QQ正常）</span>
+                  <span class="section-inline-note">（预览仅展示表图，请点击下方“下载图片”保存）</span>
+                </div>
+                <div id="cloakPreviewToggle" class="preview-frame-toggle is-disabled" role="group" aria-label="切换预览表图或里图">
+                  <button id="previewCoverFrameBtn" type="button" class="preview-frame-btn is-active" data-frame="cover" disabled>表图</button>
+                  <button id="previewHiddenFrameBtn" type="button" class="preview-frame-btn" data-frame="hidden" disabled>里图</button>
                 </div>
               </div>
               <div id="cloakResultBox" class="image-box output-box">
@@ -188,7 +257,7 @@
                     <div class="placeholder-title">伪装图预览</div>
                     <div class="image-placeholder">&#10;</div>
                   </div>
-                  <img class="image-preview" alt="伪装图结果预览" />
+                  <img class="image-preview" alt="伪装图结果预览" draggable="false" />
                 </div>
                 <div class="image-footer">
                   <span class="image-caption"></span>
@@ -484,13 +553,14 @@
     </footer>
   </div>
 
-  <!-- 全部使用本地传统 defer 脚本（禁止 type="module"，确保 file:// 双击零报错；附加 ?v=2.0 防缓存） -->
-  <script defer src="libs/pako.min.js?v=2.0" data-worker-bundle="pako"></script>
-  <script defer src="libs/jszip.min.js?v=2.0"></script>
-  <script defer src="js/png-codec.js?v=2.0" data-worker-bundle="png-codec"></script>
-  <script defer src="js/hidden-protector.js?v=2.0" data-worker-bundle="hidden-protector"></script>
-  <script defer src="js/apng-engine.js?v=2.0" data-worker-bundle="apng-engine"></script>
-  <script defer src="js/sticker-editor.js?v=2.0"></script>
-  <script defer src="js/app.js?v=2.0"></script>
+  <!-- 全部使用本地传统 defer 脚本（禁止 type="module"，确保 file:// 双击零报错；附加 ?v=2.2 防缓存） -->
+  <script defer src="libs/pako.min.js?v=2.2" data-worker-bundle="pako"></script>
+  <script defer src="libs/jszip.min.js?v=2.2"></script>
+  <script defer src="js/png-codec.js?v=2.2" data-worker-bundle="png-codec"></script>
+  <script defer src="js/hidden-protector.js?v=2.2" data-worker-bundle="hidden-protector"></script>
+  <script defer src="js/apng-engine.js?v=2.2" data-worker-bundle="apng-engine"></script>
+  <script defer src="js/stickers-manifest.js?v=2.2"></script>
+  <script defer src="js/sticker-editor.js?v=2.2"></script>
+  <script defer src="js/app.js?v=2.2"></script>
 </body>
 </html>

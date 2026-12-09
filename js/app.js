@@ -1,5 +1,5 @@
 /* ============================================================================
- * APNG 伪装与去伪装工具 v2.0 - 前端交互与工作流控制器
+ * APNG 伪装与去伪装工具 v2.2 - 前端交互与工作流控制器
  * 特点：
  *   - 传统 IIFE 封装（无 ES module，file:// 双击零报错）
  *   - Blob Web Worker（单文件版与 https 版自动启用）+ 失败平滑降级为主线程异步分片
@@ -688,10 +688,12 @@
         "      });",
         "      self.postMessage({ id: msg.id, ok: true, result: {",
         "        apngBuffer: res.apngBytes.buffer,",
+        "        coverPngBuffer: res.coverPngBytes ? res.coverPngBytes.buffer : null,",
+        "        hiddenPngBuffer: res.hiddenPngBytes ? res.hiddenPngBytes.buffer : null,",
         "        width: res.width,",
         "        height: res.height,",
         "        suggestedName: res.suggestedName",
-        "      }}, [res.apngBytes.buffer]);",
+        "      }}, [res.apngBytes.buffer].concat(res.coverPngBytes ? [res.coverPngBytes.buffer] : []).concat(res.hiddenPngBytes ? [res.hiddenPngBytes.buffer] : []));",
         "    } else if (msg.cmd === 'uncloak') {",
         "      var ures = self.APNGCloak.ApngEngine.uncloakBytes(new Uint8Array(msg.rawBuffer), msg.sourceFilename);",
         "      self.postMessage({ id: msg.id, ok: true, result: {",
@@ -816,6 +818,8 @@
           resolve: function (res) {
             resolve({
               apngBytes: new Uint8Array(res.apngBuffer),
+              coverPngBytes: res.coverPngBuffer ? new Uint8Array(res.coverPngBuffer) : null,
+              hiddenPngBytes: res.hiddenPngBuffer ? new Uint8Array(res.hiddenPngBuffer) : null,
               width: res.width,
               height: res.height,
               suggestedName: res.suggestedName,
@@ -1018,25 +1022,57 @@
     };
   }
 
-  function createOutputPreviewBox(boxEl, downloadBtnEl, defaultPlaceholder) {
+  function createOutputPreviewBox(boxEl, downloadBtnEl, defaultPlaceholder, boxOptions) {
+    const opts = boxOptions || {};
     const imgEl = boxEl.querySelector(".image-preview");
+    const stageEl = boxEl.querySelector(".image-stage");
     const placeholderEl = boxEl.querySelector(".image-placeholder");
     const captionEl = boxEl.querySelector(".image-caption");
     let currentUrl = null;
+    let coverPreviewUrl = null;
+    let hiddenPreviewUrl = null;
+    let activeFrame = "cover";
     let rawBytes = null;
     let suggestedName = "output.png";
 
-    function revokeCurrent() {
+    // 防右键 / 移动端长按保存弹窗（仅在显式启用 blockContextSave 时生效，如伪装图预览框）
+    if (opts.blockContextSave) {
+      if (imgEl) {
+        imgEl.setAttribute("draggable", "false");
+        imgEl.addEventListener("contextmenu", function (ev) {
+          ev.preventDefault();
+        });
+        imgEl.addEventListener("dragstart", function (ev) {
+          ev.preventDefault();
+        });
+      }
+      if (stageEl) {
+        stageEl.addEventListener("contextmenu", function (ev) {
+          ev.preventDefault();
+        });
+      }
+    }
+
+    function revokeAllUrls() {
       if (currentUrl) {
         URL.revokeObjectURL(currentUrl);
         currentUrl = null;
       }
+      if (coverPreviewUrl) {
+        URL.revokeObjectURL(coverPreviewUrl);
+        coverPreviewUrl = null;
+      }
+      if (hiddenPreviewUrl) {
+        URL.revokeObjectURL(hiddenPreviewUrl);
+        hiddenPreviewUrl = null;
+      }
     }
 
     function setResultBytes(uint8Bytes, filename, caption) {
-      revokeCurrent();
+      revokeAllUrls();
       rawBytes = uint8Bytes;
       suggestedName = filename || "output.png";
+      activeFrame = "cover";
 
       const blob = new Blob([uint8Bytes], { type: "image/png" });
       const url = URL.createObjectURL(blob);
@@ -1048,10 +1084,34 @@
       captionEl.classList.add("visible");
     }
 
+    function setResultWithFrames(apngBytes, coverBytes, hiddenBytes, filename, caption) {
+      revokeAllUrls();
+      rawBytes = apngBytes;
+      suggestedName = filename || "output.png";
+      activeFrame = "cover";
+
+      const coverSrcBytes = coverBytes || apngBytes;
+      const hiddenSrcBytes = hiddenBytes || apngBytes;
+      coverPreviewUrl = URL.createObjectURL(new Blob([coverSrcBytes], { type: "image/png" }));
+      hiddenPreviewUrl = URL.createObjectURL(new Blob([hiddenSrcBytes], { type: "image/png" }));
+
+      imgEl.src = coverPreviewUrl;
+      boxEl.classList.add("has-image", "has-result");
+      captionEl.textContent = caption || suggestedName;
+      captionEl.classList.add("visible");
+    }
+
+    function setPreviewFrame(frame) {
+      if (!rawBytes || !coverPreviewUrl || !hiddenPreviewUrl) return;
+      activeFrame = frame === "hidden" ? "hidden" : "cover";
+      imgEl.src = activeFrame === "hidden" ? hiddenPreviewUrl : coverPreviewUrl;
+    }
+
     function clear(customPlaceholder) {
-      revokeCurrent();
+      revokeAllUrls();
       rawBytes = null;
       suggestedName = "output.png";
+      activeFrame = "cover";
       imgEl.removeAttribute("src");
       boxEl.classList.remove("has-image", "has-result");
       placeholderEl.textContent =
@@ -1060,7 +1120,7 @@
       captionEl.classList.remove("visible");
     }
 
-    // 绝对不经 Canvas 重绘：直接将原始无损 Uint8Array 打包为 Blob 下载
+    // 绝对不经 Canvas 重绘：直接将原始无损 Uint8Array（完整 APNG）打包为 Blob 下载
     downloadBtnEl.addEventListener("click", function (ev) {
       ev.stopPropagation();
       if (!rawBytes) return;
@@ -1069,6 +1129,11 @@
 
     return {
       setResultBytes: setResultBytes,
+      setResultWithFrames: setResultWithFrames,
+      setPreviewFrame: setPreviewFrame,
+      getPreviewFrame: function () {
+        return activeFrame;
+      },
       clear: clear,
       hasResult: function () {
         return rawBytes !== null;
@@ -1457,8 +1522,18 @@
     const stickerCanvasEmpty = document.getElementById("stickerCanvasEmpty");
     const addStickerBtn = document.getElementById("addStickerBtn");
     const stickerCountBadge = document.getElementById("stickerCountBadge");
+    const stickerStrokeRange = document.getElementById("stickerStrokeRange");
+    const stickerStrokeValue = document.getElementById("stickerStrokeValue");
     const flipStickerBtn = document.getElementById("flipStickerBtn");
     const resetStickersBtn = document.getElementById("resetStickersBtn");
+    const expandCanvasBtn = document.getElementById("expandCanvasBtn");
+    const exitFullscreenCanvasBtn = document.getElementById("exitFullscreenCanvasBtn");
+    const stickerPresetSection = document.getElementById("stickerPresetSection");
+    const stickerPresetCount = document.getElementById("stickerPresetCount");
+    const stickerPresetTrack = document.getElementById("stickerPresetTrack");
+    const cloakPreviewToggle = document.getElementById("cloakPreviewToggle");
+    const previewCoverFrameBtn = document.getElementById("previewCoverFrameBtn");
+    const previewHiddenFrameBtn = document.getElementById("previewHiddenFrameBtn");
 
     const coverSectionLabel = document.getElementById("coverSectionLabel");
     const coverHelpPopover = document.getElementById("coverHelpPopover");
@@ -1496,8 +1571,41 @@
     const cloakResultBox = createOutputPreviewBox(
       document.getElementById("cloakResultBox"),
       document.getElementById("downloadCloakBtn"),
-      "点击“执行生成（预览）”\n生成后可点击下方按钮下载原图"
+      "点击“执行生成（预览）”\n生成后可点击下方按钮下载原图",
+      { blockContextSave: true }
     );
+
+    function syncCloakPreviewToggle(frame) {
+      const hasRes = cloakResultBox.hasResult();
+      const activeFrame = frame || cloakResultBox.getPreviewFrame();
+      if (cloakPreviewToggle) {
+        cloakPreviewToggle.classList.toggle("is-disabled", !hasRes);
+      }
+      if (previewCoverFrameBtn) {
+        previewCoverFrameBtn.disabled = !hasRes;
+        previewCoverFrameBtn.classList.toggle("is-active", activeFrame !== "hidden");
+      }
+      if (previewHiddenFrameBtn) {
+        previewHiddenFrameBtn.disabled = !hasRes;
+        previewHiddenFrameBtn.classList.toggle("is-active", activeFrame === "hidden");
+      }
+    }
+
+    if (previewCoverFrameBtn) {
+      previewCoverFrameBtn.addEventListener("click", function () {
+        if (!cloakResultBox.hasResult()) return;
+        cloakResultBox.setPreviewFrame("cover");
+        syncCloakPreviewToggle("cover");
+      });
+    }
+    if (previewHiddenFrameBtn) {
+      previewHiddenFrameBtn.addEventListener("click", function () {
+        if (!cloakResultBox.hasResult()) return;
+        cloakResultBox.setPreviewFrame("hidden");
+        syncCloakPreviewToggle("hidden");
+      });
+    }
+    syncCloakPreviewToggle("cover");
 
     const coverFileInput = document.getElementById("coverFileInput");
     const hiddenFileInput = document.getElementById("hiddenFileInput");
@@ -1616,33 +1724,92 @@
       updateProtectionSummary();
     }
 
-    // ---- 贴图伪装实时编辑画布实例与工具条联动 ----
+    // ---- 贴图伪装实时编辑画布实例、白边调节与全屏专注模式联动 ----
     let stickerEditor = null;
+    let isCanvasFullscreen = false;
+    let lastEditorState = {
+      count: 0,
+      selectedId: null,
+      selectedStrokeWidth: 0,
+      hasBase: false,
+      hasLastSource: false,
+      ready: false,
+    };
 
-    function syncStickerToolbarState() {
-      const ready = Boolean(cloakState.coverDecoded && cloakState.hiddenDecoded && stickerEditor);
-      const count = stickerEditor ? stickerEditor.getCount() : 0;
-      const hasSel = stickerEditor ? stickerEditor.hasSelected() : false;
+    function syncStickerToolbarState(stateOverride) {
+      const st = stateOverride || lastEditorState;
+      const count = stickerEditor ? stickerEditor.getCount() : st.count;
+      const hasSel = stickerEditor ? stickerEditor.hasSelected() : Boolean(st.selectedId);
+      const hasBase = Boolean(cloakState.hiddenDecoded);
+      const canDup = hasBase && (count > 0 || st.hasLastSource);
+
       if (stickerCountBadge) {
         stickerCountBadge.textContent = "贴纸：" + count;
       }
       if (addStickerBtn) {
-        addStickerBtn.disabled = cloakState.isBusy || !ready;
+        addStickerBtn.disabled = cloakState.isBusy || !canDup;
       }
       if (flipStickerBtn) {
-        flipStickerBtn.disabled = cloakState.isBusy || !ready || !hasSel;
+        flipStickerBtn.disabled = cloakState.isBusy || !hasBase || !hasSel;
       }
       if (resetStickersBtn) {
-        resetStickersBtn.disabled = cloakState.isBusy || !ready;
+        resetStickersBtn.disabled = cloakState.isBusy || !canDup;
+      }
+      if (stickerStrokeRange && stickerStrokeValue) {
+        const sw = stickerEditor ? stickerEditor.getSelectedStrokeWidth() : 0;
+        stickerStrokeRange.value = String(sw);
+        stickerStrokeValue.textContent = String(sw);
+        stickerStrokeRange.disabled = cloakState.isBusy || !hasBase || (count === 0 && !st.hasLastSource);
+      }
+      if (expandCanvasBtn) {
+        expandCanvasBtn.disabled = cloakState.isBusy;
       }
     }
+
+    function setCanvasFullscreen(active) {
+      const next = Boolean(active && cloakState.mode === "sticker");
+      if (isCanvasFullscreen === next) return;
+      isCanvasFullscreen = next;
+      if (appShellEl) {
+        appShellEl.classList.toggle("is-canvas-fullscreen", next);
+      }
+      document.body.classList.toggle("is-canvas-fullscreen", next);
+      if (stickerEditor) {
+        requestAnimationFrame(function () {
+          stickerEditor.render();
+        });
+        setTimeout(function () {
+          stickerEditor.render();
+        }, 120);
+      }
+    }
+
+    if (expandCanvasBtn) {
+      expandCanvasBtn.addEventListener("click", function () {
+        if (cloakState.isBusy) return;
+        setCanvasFullscreen(true);
+      });
+    }
+
+    if (exitFullscreenCanvasBtn) {
+      exitFullscreenCanvasBtn.addEventListener("click", function () {
+        setCanvasFullscreen(false);
+      });
+    }
+
+    document.addEventListener("keydown", function (ev) {
+      if (ev.key === "Escape" && isCanvasFullscreen) {
+        setCanvasFullscreen(false);
+      }
+    });
 
     if (stickerEditorCanvas && NS.StickerEditor) {
       stickerEditor = NS.StickerEditor.create({
         canvas: stickerEditorCanvas,
         emptyEl: stickerCanvasEmpty,
-        onChange: function () {
-          syncStickerToolbarState();
+        onChange: function (st) {
+          lastEditorState = st;
+          syncStickerToolbarState(st);
         },
       });
     }
@@ -1650,7 +1817,16 @@
     if (addStickerBtn) {
       addStickerBtn.addEventListener("click", function () {
         if (!stickerEditor || cloakState.isBusy) return;
-        stickerEditor.addSticker();
+        stickerEditor.duplicateLastOrSelected();
+      });
+    }
+
+    if (stickerStrokeRange) {
+      stickerStrokeRange.addEventListener("input", function () {
+        if (!stickerEditor || cloakState.isBusy) return;
+        const val = NS.StickerEditor.clampStrokeWidth(stickerStrokeRange.value);
+        if (stickerStrokeValue) stickerStrokeValue.textContent = String(val);
+        stickerEditor.setSelectedStrokeWidth(val);
       });
     }
 
@@ -1668,21 +1844,348 @@
       });
     }
 
-    async function decodeAndFeedCoverForEditor(file) {
+    // ---- 预设贴图库（Base64 Data URL 零跨域 + 支持拖拽精准投放与单击新增） ----
+    const presetButtons = [];
+    const presetSourceCache = new Map();
+    let activePresetPath = null;
+
+    function updatePresetSelectionUI() {
+      for (let i = 0; i < presetButtons.length; i++) {
+        const entry = presetButtons[i];
+        const isSel = activePresetPath !== null && entry.key === activePresetPath;
+        entry.btn.classList.toggle("is-selected", isSel);
+        entry.btn.setAttribute("aria-selected", isSel ? "true" : "false");
+      }
+    }
+
+    function setPresetButtonsDisabled(disabled) {
+      for (let i = 0; i < presetButtons.length; i++) {
+        presetButtons[i].btn.disabled = disabled;
+      }
+    }
+
+    function dataUriToFile(dataUri, displayName) {
+      const commaIdx = dataUri.indexOf(",");
+      if (commaIdx < 0) {
+        throw new Error("无效的内联贴图数据");
+      }
+      const header = dataUri.slice(0, commaIdx);
+      const b64 = dataUri.slice(commaIdx + 1);
+      const mimeMatch = header.match(/data:([^;]+);base64/i);
+      const mime = mimeMatch ? mimeMatch[1] : "image/png";
+      const binary = atob(b64);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) {
+        bytes[i] = binary.charCodeAt(i);
+      }
+      const extMap = {
+        "image/png": ".png",
+        "image/webp": ".webp",
+        "image/jpeg": ".jpg",
+        "image/gif": ".gif",
+      };
+      const ext = extMap[mime.toLowerCase()] || ".png";
+      const fname = displayName.toLowerCase().endsWith(ext) ? displayName : displayName + ext;
+      return new File([bytes], fname, { type: mime });
+    }
+
+    async function loadPresetStickerAsFile(item) {
+      const rawName = (item && item.name ? String(item.name) : "sticker").trim() || "sticker";
+      const src = item && item.path ? String(item.path) : "";
+      if (!src) {
+        throw new Error("预设贴图路径为空");
+      }
+      if (src.indexOf("data:") === 0) {
+        return dataUriToFile(src, rawName);
+      }
+      const fallbackName = src.split("/").pop().split("?")[0] || rawName + ".png";
+      const res = await window.fetch(src);
+      if (!res.ok) {
+        throw new Error("HTTP " + res.status);
+      }
+      const blob = await res.blob();
+      return new File([blob], fallbackName, { type: blob.type || "image/png" });
+    }
+
+    async function resolvePresetSource(item, itemKey) {
+      if (presetSourceCache.has(itemKey)) {
+        return presetSourceCache.get(itemKey);
+      }
+      const file = await loadPresetStickerAsFile(item);
+      const decoded = await decodeFileToRgba(file);
+      const previewCanvas = document.createElement("canvas");
+      previewCanvas.width = decoded.width;
+      previewCanvas.height = decoded.height;
+      const pCtx = previewCanvas.getContext("2d");
+      pCtx.putImageData(
+        new ImageData(
+          new Uint8ClampedArray(decoded.data.buffer, decoded.data.byteOffset, decoded.data.byteLength),
+          decoded.width,
+          decoded.height
+        ),
+        0,
+        0
+      );
+      const entry = {
+        key: itemKey,
+        name: item.name || file.name,
+        file: file,
+        decoded: decoded,
+        canvas: previewCanvas,
+      };
+      presetSourceCache.set(itemKey, entry);
+      return entry;
+    }
+
+    function applyPresetToCoverPreview(entry) {
+      activePresetPath = entry.key;
+      updatePresetSelectionUI();
+      cloakState.coverFile = entry.file;
+      cloakState.coverDecoded = entry.decoded;
+      coverBox.setFilePreview(entry.file, "");
+    }
+
+    function initPresetStickerLibrary() {
+      if (!stickerPresetSection || !stickerPresetTrack) return;
+      const manifest = Array.isArray(root.STICKER_MANIFEST) ? root.STICKER_MANIFEST : [];
+      if (manifest.length === 0) {
+        stickerPresetSection.classList.add("is-hidden");
+        return;
+      }
+
+      stickerPresetSection.classList.remove("is-hidden");
+      if (stickerPresetCount) {
+        stickerPresetCount.textContent = manifest.length + " 张";
+      }
+
+      const frag = document.createDocumentFragment();
+      for (let i = 0; i < manifest.length; i++) {
+        (function (item, idx) {
+          const itemKey = "preset_" + idx + "_" + (item.name || "sticker");
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "sticker-preset-item";
+          btn.setAttribute("role", "option");
+          btn.setAttribute("aria-selected", "false");
+          btn.title = "拖动到画布精准投放，或单击添加：" + (item.name || "贴纸");
+
+          const img = document.createElement("img");
+          img.src = item.path;
+          img.alt = item.name || "预设贴纸";
+          img.loading = "lazy";
+          img.draggable = false;
+          btn.appendChild(img);
+
+          // 统一 Pointer Events 实现“单击直接添加 + 按住拖动到画布精准投放”（兼顾移动端横向滑动）
+          btn.addEventListener("pointerdown", function (downEv) {
+            if (cloakState.isBusy) return;
+            if (downEv.pointerType === "mouse" && downEv.button !== 0) return;
+
+            const isTouch = downEv.pointerType !== "mouse";
+            const startX = downEv.clientX;
+            const startY = downEv.clientY;
+            const pointerId = downEv.pointerId;
+            let dragging = false;
+            let cancelledForScroll = false;
+            let ghostEl = null;
+            let resolvedEntry = presetSourceCache.get(itemKey) || null;
+
+            // 预热解码，保证拖拽松手瞬间无延迟投放
+            const resolvePromise = resolvedEntry
+              ? Promise.resolve(resolvedEntry)
+              : resolvePresetSource(item, itemKey)
+                  .then(function (en) {
+                    resolvedEntry = en;
+                    return en;
+                  })
+                  .catch(function () {
+                    return null;
+                  });
+
+            function createGhost(x, y) {
+              const el = document.createElement("div");
+              el.className = "sticker-drag-ghost";
+              const gImg = document.createElement("img");
+              gImg.src = item.path;
+              gImg.alt = "";
+              el.appendChild(gImg);
+              el.style.left = x + "px";
+              el.style.top = y + "px";
+              document.body.appendChild(el);
+              return el;
+            }
+
+            function cleanupDrag() {
+              window.removeEventListener("pointermove", onMove, true);
+              window.removeEventListener("pointerup", onUp, true);
+              window.removeEventListener("pointercancel", onCancel, true);
+              if (ghostEl && ghostEl.parentNode) {
+                ghostEl.parentNode.removeChild(ghostEl);
+              }
+              ghostEl = null;
+              if (stickerEditor) {
+                stickerEditor.setDropPreview(null);
+              }
+            }
+
+            function onMove(moveEv) {
+              if (moveEv.pointerId !== pointerId || cancelledForScroll) return;
+              const dx = moveEv.clientX - startX;
+              const dy = moveEv.clientY - startY;
+
+              if (!dragging) {
+                if (isTouch) {
+                  // 手机端左右滑优先让给贴图栏横向滚动；明显向下拉向画布时触发精准拖拽投放
+                  if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.1) {
+                    cancelledForScroll = true;
+                    cleanupDrag();
+                    return;
+                  }
+                  if (dy > 14 && dy > Math.abs(dx) * 1.15) {
+                    dragging = true;
+                    ghostEl = createGhost(moveEv.clientX, moveEv.clientY);
+                  } else {
+                    return;
+                  }
+                } else {
+                  if (Math.hypot(dx, dy) > 6) {
+                    dragging = true;
+                    ghostEl = createGhost(moveEv.clientX, moveEv.clientY);
+                  } else {
+                    return;
+                  }
+                }
+              }
+
+              moveEv.preventDefault();
+              if (ghostEl) {
+                ghostEl.style.left = moveEv.clientX + "px";
+                ghostEl.style.top = moveEv.clientY + "px";
+              }
+              if (stickerEditor) {
+                const info = stickerEditor.screenPointToCanvasInfo(
+                  moveEv.clientX,
+                  moveEv.clientY
+                );
+                if (info.insideCanvas) {
+                  stickerEditor.setDropPreview({
+                    canvasX: info.canvasX,
+                    canvasY: info.canvasY,
+                    name: item.name || "贴纸",
+                    canvas: resolvedEntry ? resolvedEntry.canvas : null,
+                  });
+                } else {
+                  stickerEditor.setDropPreview(null);
+                }
+              }
+            }
+
+            async function onUp(upEv) {
+              if (upEv.pointerId !== pointerId) return;
+              const wasDragging = dragging;
+              const dropX = upEv.clientX;
+              const dropY = upEv.clientY;
+              cleanupDrag();
+              if (cancelledForScroll) return;
+
+              try {
+                const entry = resolvedEntry || (await resolvePromise);
+                if (!entry) {
+                  setCloakStatus("加载预设贴图失败，请重试。", "warning");
+                  return;
+                }
+                applyPresetToCoverPreview(entry);
+
+                if (wasDragging && stickerEditor) {
+                  const info = stickerEditor.screenPointToCanvasInfo(dropX, dropY);
+                  if (info.insideCanvas) {
+                    const placed = stickerEditor.dropStickerAtClientPoint(entry, dropX, dropY);
+                    if (placed) {
+                      setCloakStatus("已精准投放贴纸：" + entry.name, "info");
+                    } else {
+                      setCloakStatus(
+                        "已选贴纸「" + entry.name + "」，请先导入左侧原图 B。",
+                        "info"
+                      );
+                    }
+                  }
+                } else if (stickerEditor) {
+                  // 单击预设贴图直接往画布中央新增一个贴纸
+                  const placed = stickerEditor.addStickerWithSource(entry);
+                  if (placed) {
+                    setCloakStatus("已添加贴纸：" + entry.name, "info");
+                  } else {
+                    setCloakStatus(
+                      "已选贴纸「" + entry.name + "」，请先导入左侧原图 B。",
+                      "info"
+                    );
+                  }
+                }
+              } catch (err) {
+                setCloakStatus(
+                  "加载预设贴图失败：" + (err && err.message ? err.message : err),
+                  "warning"
+                );
+              }
+            }
+
+            function onCancel(cancelEv) {
+              if (cancelEv.pointerId !== pointerId) return;
+              cleanupDrag();
+            }
+
+            window.addEventListener("pointermove", onMove, true);
+            window.addEventListener("pointerup", onUp, true);
+            window.addEventListener("pointercancel", onCancel, true);
+          });
+
+          presetButtons.push({ key: itemKey, btn: btn });
+          frag.appendChild(btn);
+        })(manifest[i], i);
+      }
+
+      stickerPresetTrack.innerHTML = "";
+      stickerPresetTrack.appendChild(frag);
+
+      // PC 端支持在预设贴图栏上直接滚动鼠标滚轮横向浏览
+      stickerPresetTrack.addEventListener(
+        "wheel",
+        function (ev) {
+          if (stickerPresetTrack.scrollWidth <= stickerPresetTrack.clientWidth) return;
+          if (Math.abs(ev.deltaY) >= Math.abs(ev.deltaX) && ev.deltaY !== 0) {
+            ev.preventDefault();
+            stickerPresetTrack.scrollLeft += ev.deltaY;
+          }
+        },
+        { passive: false }
+      );
+    }
+
+    initPresetStickerLibrary();
+
+    async function decodeAndAddCustomCoverToEditor(file) {
       const token = ++cloakState.coverLoadToken;
       try {
         const decoded = await decodeFileToRgba(file);
         if (token !== cloakState.coverLoadToken || cloakState.coverFile !== file) return null;
         cloakState.coverDecoded = decoded;
         if (stickerEditor) {
-          stickerEditor.setStickerDecoded(decoded);
+          const placed = stickerEditor.addStickerWithSource({
+            key: "custom_" + Date.now() + "_" + file.name,
+            name: ApngEngine.getStem(file.name) || file.name,
+            decoded: decoded,
+          });
+          if (placed) {
+            setCloakStatus("已新增自定义贴纸：" + file.name, "info");
+          } else {
+            setCloakStatus("已选贴纸「" + file.name + "」，请先导入左侧原图 B。", "info");
+          }
         }
         syncStickerToolbarState();
         return decoded;
       } catch (err) {
         if (token === cloakState.coverLoadToken) {
           cloakState.coverDecoded = null;
-          if (stickerEditor) stickerEditor.setStickerDecoded(null);
           syncStickerToolbarState();
           setCloakStatus("贴纸图 A 解码失败：" + (err && err.message ? err.message : err), "error");
         }
@@ -1714,16 +2217,30 @@
 
     async function ensureStickerEditorSynced() {
       const tasks = [];
-      if (cloakState.coverFile && !cloakState.coverDecoded) {
-        tasks.push(decodeAndFeedCoverForEditor(cloakState.coverFile));
-      } else if (cloakState.coverDecoded && stickerEditor) {
-        stickerEditor.setStickerDecoded(cloakState.coverDecoded);
-      }
       if (cloakState.hiddenSingleFile && !cloakState.hiddenDecoded) {
         tasks.push(decodeAndFeedHiddenForEditor(cloakState.hiddenSingleFile));
       } else if (cloakState.hiddenDecoded && stickerEditor) {
         stickerEditor.setBaseDecoded(cloakState.hiddenDecoded);
       }
+
+      // 若切换模式前在整图模式已导入表图且画布尚无贴纸，则自动将其作为首张贴纸加入画布
+      if (
+        cloakState.coverFile &&
+        stickerEditor &&
+        stickerEditor.getCount() === 0 &&
+        !lastEditorState.hasLastSource
+      ) {
+        if (!cloakState.coverDecoded) {
+          tasks.push(decodeAndAddCustomCoverToEditor(cloakState.coverFile));
+        } else {
+          stickerEditor.addStickerWithSource({
+            key: "cover_" + cloakState.coverFile.name,
+            name: ApngEngine.getStem(cloakState.coverFile.name) || cloakState.coverFile.name,
+            decoded: cloakState.coverDecoded,
+          });
+        }
+      }
+
       if (tasks.length > 0) {
         await Promise.all(tasks);
       }
@@ -1739,6 +2256,9 @@
       if (cloakState.isBusy) return;
       const normalized = nextMode === "sticker" ? "sticker" : "full";
       if (cloakState.mode === normalized) return;
+      if (normalized !== "sticker" && isCanvasFullscreen) {
+        setCanvasFullscreen(false);
+      }
       cloakState.mode = normalized;
       const isSticker = normalized === "sticker";
 
@@ -1754,7 +2274,7 @@
         modeStickerBtn.setAttribute("aria-selected", isSticker ? "true" : "false");
       }
       if (stickerEditorCol) {
-        stickerEditorCol.classList.toggle("is-hidden", !isSticker);
+        stickerEditorCol.setAttribute("aria-hidden", isSticker ? "false" : "true");
       }
       if (importHiddenFolderBtn) {
         importHiddenFolderBtn.classList.toggle("is-hidden", isSticker);
@@ -1780,10 +2300,10 @@
         if (coverSectionLabel) coverSectionLabel.textContent = "贴纸图 A";
         if (coverHelpPopover) {
           coverHelpPopover.textContent =
-            "推荐透明底 PNG 贴纸，可添加多张自由遮挡原图；中途更换贴纸会自动保留原有位置、缩放、旋转与翻转";
+            "上传自定义透明底 PNG 贴纸直接新增到画布，支持与上方预设贴图库自由混搭多种贴纸";
         }
         if (coverPlaceholderTitle) coverPlaceholderTitle.textContent = "贴纸图 A";
-        coverBox.setDefaultPlaceholder("导入拖入 贴纸（推荐透明底 PNG）");
+        coverBox.setDefaultPlaceholder("导入拖入 贴纸（直接新增）");
 
         if (hiddenSectionLabel) hiddenSectionLabel.textContent = "原图 B";
         if (hiddenHelpPopover) {
@@ -1798,7 +2318,6 @@
             "贴图模式下仅对原图 B 应用 AI 对抗噪点与随机哈希扰动（自动跳过 pHash 微裁切以防原图跳动）；取消勾选则跳过全部保护";
         }
 
-        // 若切模式前曾导入多张里图，保留第一张作为原图 B
         if (!cloakState.hiddenSingleFile && cloakState.hiddenBatchFiles.length > 0) {
           const firstFile = cloakState.hiddenBatchFiles[0];
           cloakState.hiddenSingleFile = firstFile;
@@ -1813,7 +2332,7 @@
         syncProtectionControls();
         ensureStickerEditorSynced();
         setCloakStatus(
-          "已切换至【贴图伪装（高级微调）】模式：导入贴纸图 A 与原图 B 后可在中间画布自由摆放遮挡。",
+          "已切换至【贴图伪装（高级微调）】模式：导入原图 B 后，可直接拖动或点击上方预设贴图自由混搭遮挡。",
           "info"
         );
       } else {
@@ -1893,6 +2412,7 @@
       protectionMasterCheck.disabled = busy;
       syncProtectionControls();
       syncStickerToolbarState();
+      setPresetButtonsDisabled(busy);
       importHiddenFolderBtn.disabled = busy;
       if (SUPPORTS_DIR_PICKER) {
         chooseBatchExportDirBtn.disabled = busy;
@@ -1900,17 +2420,21 @@
       }
     }
 
-    function onCoverSelected(file) {
+    function onCoverSelected(file, selectOptions) {
       if (!isSupportedImageFile(file)) {
         setCloakStatus("不支持的图片格式：" + file.name, "error");
         return;
+      }
+      if (!selectOptions || !selectOptions.keepPresetSelection) {
+        activePresetPath = null;
+        updatePresetSelectionUI();
       }
       cloakState.coverFile = file;
       cloakState.coverDecoded = null;
       coverBox.setFilePreview(file, "");
       if (cloakState.mode === "sticker") {
-        setCloakStatus("已加载贴纸图 A：" + file.name, "info");
-        decodeAndFeedCoverForEditor(file);
+        setCloakStatus("正在新增贴纸：" + file.name + " ...", "info");
+        decodeAndAddCustomCoverToEditor(file);
       } else {
         setCloakStatus("已加载表图：" + file.name, "info");
       }
@@ -2062,11 +2586,8 @@
 
       const isStickerMode = cloakState.mode === "sticker";
 
-      if (!cloakState.coverFile) {
-        setCloakStatus(
-          isStickerMode ? "请先导入或拖入【贴纸图 A】。" : "请先导入或拖入【表图】。",
-          "warning"
-        );
+      if (!isStickerMode && !cloakState.coverFile) {
+        setCloakStatus("请先导入或拖入【表图】。", "warning");
         return;
       }
 
@@ -2084,12 +2605,12 @@
         setCloakBusy(true);
         try {
           await ensureStickerEditorSynced();
-          if (!cloakState.coverDecoded || !cloakState.hiddenDecoded) {
-            setCloakStatus("贴纸图 A 或原图 B 解码未完成，请重新导入图片。", "warning");
+          if (!cloakState.hiddenDecoded) {
+            setCloakStatus("原图 B 解码未完成，请重新导入图片。", "warning");
             return;
           }
           if (stickerEditor.getCount() === 0) {
-            setCloakStatus("画布中当前没有贴纸，请先点击“+ 增加贴纸”。", "warning");
+            setCloakStatus("画布中当前没有贴纸，请先从上方贴图库选择或导入贴纸。", "warning");
             return;
           }
 
@@ -2140,7 +2661,14 @@
             " · " +
             formatKB(result.apngBytes.length) +
             ")";
-          cloakResultBox.setResultBytes(result.apngBytes, finalName, caption);
+          cloakResultBox.setResultWithFrames(
+            result.apngBytes,
+            result.coverPngBytes,
+            result.hiddenPngBytes,
+            finalName,
+            caption
+          );
+          syncCloakPreviewToggle("cover");
           setCloakStatus(
             "贴图伪装生成成功！分辨率 " +
               result.width +
@@ -2230,7 +2758,14 @@
             " · " +
             formatKB(result.apngBytes.length) +
             ")";
-          cloakResultBox.setResultBytes(result.apngBytes, finalName, caption);
+          cloakResultBox.setResultWithFrames(
+            result.apngBytes,
+            result.coverPngBytes,
+            result.hiddenPngBytes,
+            finalName,
+            caption
+          );
+          syncCloakPreviewToggle("cover");
           setCloakStatus(
             "生成成功！分辨率 " +
               result.width +
@@ -2304,6 +2839,8 @@
               if (!firstPreview) {
                 firstPreview = {
                   apngBytes: res.apngBytes,
+                  coverPngBytes: res.coverPngBytes,
+                  hiddenPngBytes: res.hiddenPngBytes,
                   width: res.width,
                   height: res.height,
                   suggestedName: savedName,
@@ -2315,8 +2852,10 @@
           }
 
           if (firstPreview) {
-            cloakResultBox.setResultBytes(
+            cloakResultBox.setResultWithFrames(
               firstPreview.apngBytes,
+              firstPreview.coverPngBytes,
+              firstPreview.hiddenPngBytes,
               firstPreview.suggestedName,
               "首张预览：" +
                 firstPreview.suggestedName +
@@ -2328,6 +2867,7 @@
                 formatKB(firstPreview.apngBytes.length) +
                 ")"
             );
+            syncCloakPreviewToggle("cover");
           }
 
           let summaryMsg = "批量生成完成：成功 " + succeeded + "/" + files.length + " 张";

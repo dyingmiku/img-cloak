@@ -1,5 +1,5 @@
 /* ============================================================================
- * 凯酱 APNG伪装与去伪装工具 v2.0 - 轻二次元 / 清新樱花粉双色主题样式表
+ * 凯酱 APNG伪装与去伪装工具 v2.2 - 轻二次元 / 清新樱花粉双色主题样式表
  *   - 左侧伪装模块：樱花粉 / 莓果粉主调 (#F472B6 -> #EC4899)
  *   - 右侧去伪装模块：清新青绿 / 天蓝主调 (#34D399 / #0EA5E9)
  *   - 自定义站点 Logo + 高对比度图片框层级，100% 纯离线零外部依赖
@@ -256,44 +256,126 @@ body {
 }
 
 /* ==========================================================================
- * 伪装模式胶囊切换（整图伪装 / 贴图伪装）
+ * 伪装模式全宽分段开关（50% / 50% Segmented Control + 水平滑动指示层）
  * ========================================================================== */
 .mode-switch-bar {
-  display: inline-flex;
-  align-items: center;
-  align-self: flex-start;
-  gap: 4px;
-  padding: 3px;
-  border-radius: 999px;
-  background-color: #FFF1F6;
-  border: 1px solid var(--sakura-200);
-  box-shadow: inset 0 1px 3px rgba(236, 72, 153, 0.08);
-  max-width: 100%;
-  flex-wrap: wrap;
+  position: relative;
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 6px;
+  padding: 5px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, rgba(255, 241, 246, 0.92) 0%, rgba(253, 242, 248, 0.96) 100%);
+  border: 1px solid rgba(244, 114, 182, 0.24);
+  box-shadow: inset 0 1.5px 4px rgba(190, 24, 93, 0.08);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+.mode-switch-slider {
+  position: absolute;
+  top: 5px;
+  bottom: 5px;
+  left: 5px;
+  width: calc(50% - 8px);
+  border-radius: 10px;
+  background: linear-gradient(135deg, #FFFFFF 0%, #FFF4F8 100%);
+  border: 1px solid rgba(236, 72, 153, 0.42);
+  box-shadow:
+    0 4px 14px rgba(236, 72, 153, 0.16),
+    0 1px 3px rgba(15, 23, 42, 0.05);
+  transform: translateX(0);
+  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.app-shell.is-sticker-mode .mode-switch-slider {
+  transform: translateX(calc(100% + 6px));
 }
 
 .mode-pill-btn {
-  border: none;
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid transparent;
   background: transparent;
   color: #64748B;
-  font-size: 12.5px;
-  font-weight: 600;
-  padding: 5px 14px;
-  border-radius: 999px;
-  line-height: 1.3;
-  white-space: nowrap;
-  transition: background-color 0.18s ease, color 0.18s ease, box-shadow 0.18s ease, transform 0.16s ease;
+  text-align: left;
+  transition: background-color 200ms ease, color 240ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .mode-pill-btn:hover:not(.is-active):not(:disabled) {
+  background-color: rgba(255, 255, 255, 0.5);
   color: var(--sakura-700);
-  background-color: rgba(252, 231, 243, 0.7);
 }
 
 .mode-pill-btn.is-active {
+  background: transparent;
+  border-color: transparent;
+  color: var(--sakura-700);
+  box-shadow: none;
+}
+
+.mode-btn-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background-color: rgba(244, 114, 182, 0.1);
+  color: #94A3B8;
+  transition: background 0.22s ease, color 0.22s ease, box-shadow 0.22s ease;
+}
+
+.mode-pill-btn:hover:not(.is-active):not(:disabled) .mode-btn-icon {
+  background-color: rgba(244, 114, 182, 0.16);
+  color: var(--sakura-600);
+}
+
+.mode-pill-btn.is-active .mode-btn-icon {
   background: linear-gradient(135deg, var(--sakura-400) 0%, var(--sakura-500) 100%);
   color: #FFFFFF;
-  box-shadow: 0 3px 10px rgba(236, 72, 153, 0.28);
+  box-shadow: 0 2px 7px rgba(236, 72, 153, 0.28);
+}
+
+.mode-btn-copy {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  line-height: 1.2;
+  gap: 2px;
+}
+
+.mode-btn-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  color: inherit;
+}
+
+.mode-btn-sub {
+  font-size: 11px;
+  font-weight: 500;
+  color: #94A3B8;
+  white-space: nowrap;
+  transition: color 0.2s ease;
+}
+
+.mode-pill-btn.is-active .mode-btn-sub {
+  color: var(--sakura-600);
 }
 
 /* ==========================================================================
@@ -321,7 +403,8 @@ body {
   display: block;
   width: 100%;
   height: 100%;
-  touch-action: none;
+  /* 精准滑屏修复：默认允许纵向滑屏，仅在 JS 命中原图 B / 贴纸 / 手柄时 preventDefault */
+  touch-action: pan-y;
   outline: none;
   user-select: none;
   -webkit-user-select: none;
@@ -419,8 +502,373 @@ body {
   color: var(--sakura-700);
 }
 
-/* 贴图模式专属宽屏 68:32 与左面板 2-1-1 三列布局（整图模式不受影响） */
+/* 纯白描边调节滑块组 */
+.sticker-stroke-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background-color: #FFFFFF;
+  border: 1px solid var(--sakura-200);
+}
+
+.sticker-stroke-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--sakura-700);
+  white-space: nowrap;
+}
+
+.sticker-stroke-slider {
+  width: 74px;
+  height: 5px;
+  margin: 0;
+  accent-color: var(--sakura-500);
+  cursor: pointer;
+}
+
+.sticker-stroke-slider:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.sticker-stroke-value {
+  min-width: 18px;
+  text-align: right;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--sakura-600);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 放大画布按钮 & 全屏专注编辑顶栏 */
+.section-header-editor {
+  align-items: center;
+}
+
+.btn-expand-canvas {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--sakura-300);
+  background: linear-gradient(135deg, #FFFFFF 0%, #FFF1F6 100%);
+  color: var(--sakura-700);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+  box-shadow: 0 2px 6px rgba(236, 72, 153, 0.1);
+}
+
+.btn-expand-canvas:hover:not(:disabled) {
+  background: linear-gradient(135deg, var(--sakura-400) 0%, var(--sakura-500) 100%);
+  border-color: var(--sakura-500);
+  color: #FFFFFF;
+  transform: translateY(-0.5px);
+}
+
+.sticker-fullscreen-bar {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 4px 2px 2px;
+}
+
+.sticker-fs-title {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-title);
+}
+
+.btn-exit-fullscreen {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 15px;
+  border-radius: 999px;
+  border: none;
+  background: linear-gradient(135deg, var(--sakura-400) 0%, var(--sakura-500) 100%);
+  color: #FFFFFF;
+  font-size: 12.5px;
+  font-weight: 700;
+  box-shadow: 0 4px 12px rgba(236, 72, 153, 0.3);
+  white-space: nowrap;
+}
+
+.btn-exit-fullscreen:hover {
+  background: linear-gradient(135deg, #F165AE 0%, var(--sakura-600) 100%);
+  transform: translateY(-1px);
+}
+
+/* 预设贴图拖拽跟随幽灵预览 */
+.sticker-drag-ghost {
+  position: fixed;
+  z-index: 9999;
+  width: 60px;
+  height: 60px;
+  padding: 4px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 2px solid var(--sakura-500);
+  box-shadow: 0 10px 26px rgba(236, 72, 153, 0.28);
+  pointer-events: none;
+  transform: translate(-50%, -50%) scale(1.06);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.sticker-drag-ghost img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+/* 全屏专注编辑模式（隐藏多余区块，解除 backdrop-filter 对 fixed 定位的约束） */
+body.is-canvas-fullscreen {
+  overflow: hidden;
+}
+
+.app-shell.is-canvas-fullscreen .main-panel.panel-cloak {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.app-shell.is-canvas-fullscreen #stickerEditorCol {
+  position: fixed;
+  inset: 0;
+  z-index: 220;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  padding: 12px 16px;
+  margin: 0;
+  background: linear-gradient(160deg, #FFF5F8 0%, #FDF2F8 45%, #F8FAFC 100%);
+  display: flex;
+  flex-direction: column;
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: none;
+  overflow: hidden;
+}
+
+.app-shell.is-canvas-fullscreen .sticker-editor-block {
+  flex: 1 1 0;
+  min-height: 0;
+  height: 100%;
+}
+
+.app-shell.is-canvas-fullscreen .sticker-fullscreen-bar {
+  display: flex;
+}
+
+.app-shell.is-canvas-fullscreen .section-header-editor {
+  display: none;
+}
+
+.app-shell.is-canvas-fullscreen .sticker-canvas-wrap {
+  flex: 1 1 0 !important;
+  height: auto !important;
+  min-height: 200px !important;
+}
+
+/* 预设贴图横向滚动栏（位于实时编辑画布正上方，支持拖拽投放与单击添加） */
+.sticker-preset-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 9px 5px;
+  border-radius: 10px;
+  background-color: #FFF5F8;
+  border: 1px solid var(--sakura-200);
+  flex-shrink: 0;
+}
+
+.sticker-preset-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.sticker-preset-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--sakura-700);
+  white-space: nowrap;
+}
+
+.sticker-preset-tip {
+  font-size: 10.5px;
+  color: #9D6B84;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+  min-width: 0;
+}
+
+.sticker-preset-count {
+  font-size: 11px;
+  font-weight: 500;
+  color: #9D6B84;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.sticker-preset-track {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 2px 2px 5px;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: var(--sakura-300) transparent;
+}
+
+.sticker-preset-track::-webkit-scrollbar {
+  height: 5px;
+}
+
+.sticker-preset-track::-webkit-scrollbar-track {
+  background: rgba(252, 231, 243, 0.5);
+  border-radius: 999px;
+}
+
+.sticker-preset-track::-webkit-scrollbar-thumb {
+  background: var(--sakura-300);
+  border-radius: 999px;
+}
+
+.sticker-preset-track::-webkit-scrollbar-thumb:hover {
+  background: var(--sakura-400);
+}
+
+.sticker-preset-item {
+  flex: 0 0 auto;
+  width: 52px;
+  height: 52px;
+  padding: 4px;
+  border-radius: 9px;
+  border: 2px solid rgba(244, 114, 182, 0.28);
+  background-color: #FFFFFF;
+  background-image: repeating-conic-gradient(
+    rgba(226, 232, 240, 0.65) 0% 25%,
+    rgba(255, 255, 255, 0.95) 0% 50%
+  );
+  background-size: 10px 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: grab;
+  overflow: hidden;
+  touch-action: pan-x;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, transform 0.16s ease;
+}
+
+.sticker-preset-item:active {
+  cursor: grabbing;
+}
+
+.sticker-preset-item:hover:not(:disabled) {
+  border-color: var(--sakura-400);
+  transform: translateY(-1px);
+  box-shadow: 0 3px 10px rgba(236, 72, 153, 0.18);
+}
+
+.sticker-preset-item.is-selected {
+  border-color: var(--sakura-500);
+  box-shadow:
+    0 0 0 2.5px rgba(236, 72, 153, 0.24),
+    0 3px 10px rgba(236, 72, 153, 0.2);
+}
+
+.sticker-preset-item img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+/* 伪装图预览区右上角 表图 / 里图 切换胶囊按钮 */
+.section-header-preview {
+  align-items: center;
+}
+
+.preview-frame-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 999px;
+  background-color: #FFF1F6;
+  border: 1px solid var(--sakura-200);
+  flex-shrink: 0;
+  transition: opacity 0.18s ease;
+}
+
+.preview-frame-toggle.is-disabled {
+  opacity: 0.5;
+}
+
+.preview-frame-btn {
+  border: none;
+  background: transparent;
+  color: #64748B;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 9px;
+  border-radius: 999px;
+  line-height: 1.35;
+  white-space: nowrap;
+  transition: background 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.preview-frame-btn:hover:not(.is-active):not(:disabled) {
+  color: var(--sakura-700);
+  background-color: rgba(252, 231, 243, 0.75);
+}
+
+.preview-frame-btn.is-active {
+  background: linear-gradient(135deg, var(--sakura-400) 0%, var(--sakura-500) 100%);
+  color: #FFFFFF;
+  box-shadow: 0 2px 6px rgba(236, 72, 153, 0.24);
+}
+
+/* 仅针对伪装图结果预览图禁用右键与移动端长按保存弹窗，防误存静态表图 */
+#cloakResultBox .image-preview {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-user-drag: none;
+}
+
+/* 整图 <-> 贴图模式平滑过渡动效（280ms cubic-bezier(0.22, 1, 0.36, 1)） */
 @media (min-width: 1360px) {
+  .main-grid {
+    grid-template-columns: minmax(0, 50fr) minmax(0, 50fr);
+    transition: grid-template-columns 280ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
   .app-shell.is-sticker-mode .main-grid {
     grid-template-columns: minmax(0, 68fr) minmax(0, 32fr);
   }
@@ -433,9 +881,50 @@ body {
 }
 
 @media (min-width: 821px) {
-  .app-shell.is-sticker-mode .panel-cloak .workspace-grid {
+  .panel-cloak > .workspace-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 0fr) minmax(0, 1fr);
+    gap: 0;
+    transition: grid-template-columns 280ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .panel-cloak .cloak-inputs-col {
+    padding-right: 6px;
+  }
+
+  .panel-cloak .cloak-preview-col {
+    padding-left: 6px;
+  }
+
+  .panel-cloak .cloak-editor-col {
+    padding: 0;
+    overflow: hidden;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transform: translateY(6px) scale(0.985);
+    transition:
+      opacity 250ms cubic-bezier(0.22, 1, 0.36, 1),
+      transform 280ms cubic-bezier(0.22, 1, 0.36, 1),
+      padding 280ms cubic-bezier(0.22, 1, 0.36, 1),
+      visibility 0s linear 250ms;
+  }
+
+  .app-shell.is-sticker-mode .panel-cloak > .workspace-grid {
     grid-template-columns: minmax(0, 0.75fr) minmax(0, 1.5fr) minmax(0, 0.85fr);
-    min-height: 410px;
+    min-height: 460px;
+  }
+
+  .app-shell.is-sticker-mode .panel-cloak .cloak-editor-col {
+    padding: 0 6px;
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transform: translateY(0) scale(1);
+    transition:
+      opacity 280ms cubic-bezier(0.22, 1, 0.36, 1),
+      transform 280ms cubic-bezier(0.22, 1, 0.36, 1),
+      padding 280ms cubic-bezier(0.22, 1, 0.36, 1),
+      visibility 0s linear 0s;
   }
 
   .app-shell.is-sticker-mode .sticker-editor-block {
@@ -444,7 +933,7 @@ body {
 
   .app-shell.is-sticker-mode .sticker-canvas-wrap {
     flex: 1 1 0;
-    min-height: 350px;
+    min-height: 310px;
   }
 
   .app-shell.is-sticker-mode .panel-cloak .cloak-inputs-col .placeholder-title {
@@ -453,6 +942,12 @@ body {
 
   .app-shell.is-sticker-mode .panel-cloak .cloak-preview-col .placeholder-title {
     font-size: 20px;
+  }
+}
+
+@media (max-width: 820px) {
+  .app-shell:not(.is-sticker-mode) .panel-cloak .cloak-editor-col {
+    display: none;
   }
 }
 
@@ -469,6 +964,16 @@ body {
     flex: none;
     height: 340px;
     min-height: 340px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .main-grid,
+  .panel-cloak > .workspace-grid,
+  .panel-cloak .cloak-editor-col,
+  .mode-switch-slider,
+  .mode-pill-btn {
+    transition: none !important;
   }
 }
 
@@ -1498,6 +2003,59 @@ button:disabled {
 
   .panel-cloak > .mode-switch-bar {
     order: 0;
+    padding: 4px;
+    gap: 5px;
+    border-radius: 12px;
+  }
+
+  .mode-switch-slider {
+    top: 4px;
+    bottom: 4px;
+    left: 4px;
+    width: calc(50% - 6.5px);
+    border-radius: 9px;
+  }
+
+  .app-shell.is-sticker-mode .mode-switch-slider {
+    transform: translateX(calc(100% + 5px));
+  }
+
+  .sticker-preset-tip {
+    display: none;
+  }
+
+  .sticker-stroke-slider {
+    width: 62px;
+  }
+
+  .mode-pill-btn {
+    padding: 7px 8px;
+    gap: 6px;
+    border-radius: 9px;
+  }
+
+  .mode-btn-icon {
+    width: 26px;
+    height: 26px;
+    border-radius: 7px;
+  }
+
+  .mode-btn-icon svg {
+    width: 15px;
+    height: 15px;
+  }
+
+  .mode-btn-title {
+    font-size: 12.5px;
+  }
+
+  .mode-btn-sub {
+    font-size: 10px;
+  }
+
+  .sticker-preset-item {
+    width: 48px;
+    height: 48px;
   }
 
   .panel-cloak > .workspace-grid {
