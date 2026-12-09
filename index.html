@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>凯酱 APNG图片伪装工具 v2.4</title>
-  <link rel="icon" type="image/png" href="logo.png?v=2.4" />
-  <link rel="apple-touch-icon" href="logo.png?v=2.4" />
-  <link rel="stylesheet" href="style.css?v=2.4" />
+  <title>凯酱 APNG图片伪装工具 v2.5</title>
+  <link rel="icon" type="image/png" href="logo.png?v=2.5" />
+  <link rel="apple-touch-icon" href="logo.png?v=2.5" />
+  <link rel="stylesheet" href="style.css?v=2.5" />
   <script>
     (function (w) {
       "use strict";
@@ -50,10 +50,10 @@
     <header class="top-bar">
       <h1 class="app-title">
         <span class="brand-emblem">
-          <img class="brand-logo" src="logo.png?v=2.4" alt="IMG-Cloak Logo" width="28" height="28" />
+          <img class="brand-logo" src="logo.png?v=2.5" alt="IMG-Cloak Logo" width="28" height="28" />
         </span>
         <span class="app-title-text">凯酱 APNG图片伪装工具</span>
-        <span class="version-pill">v2.4<span class="hide-mobile"> 纯前端离线版</span></span>
+        <span class="version-pill">v2.5<span class="hide-mobile"> 纯前端离线版</span></span>
       </h1>
       <div class="top-bar-right">
         <span class="feedback-label"><span class="hide-mobile">功能/bug</span>反馈：</span>
@@ -89,13 +89,23 @@
       <!-- 左侧主面板：伪装模块（樱花粉 / 莓果粉主调）                     -->
       <!-- =============================================================== -->
       <section class="main-panel panel-cloak" aria-label="伪装模块">
-        <h2 class="panel-title">
-          <span class="panel-accent-bar" aria-hidden="true"></span>
-          <span>伪装模块 · 生成 APNG</span>
-        </h2>
+        <div class="panel-title-row">
+          <h2 class="panel-title">
+            <span class="panel-accent-bar" aria-hidden="true"></span>
+            <span>伪装模块 · 生成 APNG</span>
+          </h2>
+          <button id="openTourBtn" type="button" class="btn-tour-trigger" title="查看 6 步实操使用教程">
+            <svg class="btn-icon" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="8" cy="8" r="6.25" />
+              <path d="M6.4 6.2a1.7 1.7 0 0 1 3.25.65c0 1.05-1.45 1.35-1.65 2.15" />
+              <circle cx="8" cy="11.5" r="0.65" fill="currentColor" stroke="none" />
+            </svg>
+            <span>使用教程</span>
+          </button>
+        </div>
 
         <!-- 伪装模式全宽分段开关（带平滑滑动指示层：整图伪装 / 贴图伪装） -->
-        <div id="cloakModeSwitch" class="mode-switch-bar" role="tablist" aria-label="伪装模式切换">
+        <div id="cloakModeSwitch" class="mode-switch-bar" data-tour="mode-switch" role="tablist" aria-label="伪装模式切换">
           <span class="mode-switch-slider" aria-hidden="true"></span>
           <button id="modeFullBtn" type="button" class="mode-pill-btn is-active" role="tab" aria-selected="true" data-mode="full">
             <span class="mode-btn-icon" aria-hidden="true">
@@ -128,7 +138,7 @@
 
         <div class="workspace-grid">
           <!-- 左列：表图 + 里图（贴图模式下为 贴图 + 里图） -->
-          <div class="workspace-col cloak-inputs-col">
+          <div class="workspace-col cloak-inputs-col" data-tour="inputs">
             <div class="box-block">
               <div class="section-header">
                 <div class="section-title-group">
@@ -203,7 +213,7 @@
           </div>
 
           <!-- 中列：预设贴图库（上方） + 贴图伪装实时编辑画布 + 工具条（仅贴图模式显示，支持全屏放大专注编辑） -->
-          <div id="stickerEditorCol" class="workspace-col cloak-editor-col" aria-hidden="true">
+          <div id="stickerEditorCol" class="workspace-col cloak-editor-col" data-tour="sticker-workspace" aria-hidden="true">
             <div class="box-block tall-box sticker-editor-block">
               <!-- 全屏放大模式专属顶栏（仅全屏时显示） -->
               <div id="stickerFullscreenBar" class="sticker-fullscreen-bar">
@@ -281,7 +291,7 @@
           </div>
 
           <!-- 右列：伪装图结果预览 -->
-          <div class="workspace-col cloak-preview-col">
+          <div class="workspace-col cloak-preview-col" data-tour="preview">
             <div class="box-block tall-box">
               <div class="section-header section-header-preview">
                 <div class="section-title-group section-title-wrap">
@@ -325,7 +335,7 @@
         </div>
 
         <!-- 左侧控制区 -->
-        <div class="control-card cloak-control-card">
+        <div class="control-card cloak-control-card" data-tour="controls">
           <div class="cloak-settings-block">
             <!-- 直出默认参数提示条 -->
             <div class="default-hint-bar">✨ 默认即为推荐配置，可直接去生成</div>
@@ -608,14 +618,15 @@
     </footer>
   </div>
 
-  <!-- 全部使用本地传统 defer 脚本（禁止 type="module"，确保 file:// 双击零报错；附加 ?v=2.4 防缓存） -->
-  <script defer src="libs/pako.min.js?v=2.4" data-worker-bundle="pako"></script>
-  <script defer src="libs/jszip.min.js?v=2.4"></script>
-  <script defer src="js/png-codec.js?v=2.4" data-worker-bundle="png-codec"></script>
-  <script defer src="js/hidden-protector.js?v=2.4" data-worker-bundle="hidden-protector"></script>
-  <script defer src="js/apng-engine.js?v=2.4" data-worker-bundle="apng-engine"></script>
-  <script defer src="js/stickers-manifest.js?v=2.4"></script>
-  <script defer src="js/sticker-editor.js?v=2.4"></script>
-  <script defer src="js/app.js?v=2.4"></script>
+  <!-- 全部使用本地传统 defer 脚本（禁止 type="module"，确保 file:// 双击零报错；附加 ?v=2.5 防缓存） -->
+  <script defer src="libs/pako.min.js?v=2.5" data-worker-bundle="pako"></script>
+  <script defer src="libs/jszip.min.js?v=2.5"></script>
+  <script defer src="js/png-codec.js?v=2.5" data-worker-bundle="png-codec"></script>
+  <script defer src="js/hidden-protector.js?v=2.5" data-worker-bundle="hidden-protector"></script>
+  <script defer src="js/apng-engine.js?v=2.5" data-worker-bundle="apng-engine"></script>
+  <script defer src="js/stickers-manifest.js?v=2.5"></script>
+  <script defer src="js/sticker-editor.js?v=2.5"></script>
+  <script defer src="js/tour.js?v=2.5"></script>
+  <script defer src="js/app.js?v=2.5"></script>
 </body>
 </html>

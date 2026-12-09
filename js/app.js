@@ -1,5 +1,5 @@
 /* ============================================================================
- * APNG 伪装与去伪装工具 v2.4 - 前端交互与工作流控制器
+ * APNG 伪装与去伪装工具 v2.5 - 前端交互与工作流控制器
  * 特点：
  *   - 传统 IIFE 封装（无 ES module，file:// 双击零报错）
  *   - Blob Web Worker（单文件版与 https 版自动启用）+ 失败平滑降级为主线程异步分片
@@ -3326,6 +3326,48 @@
       uncloakSaveDirDisplay.value = "";
       syncAutoSaveCheckboxState();
     });
+
+    // ------------------------------------------------------------------------
+    // 原生 6 步交互式实操引导教程（首次访问自动弹出 + 标题栏「使用教程」随时重看）
+    // ------------------------------------------------------------------------
+    const openTourBtn = document.getElementById("openTourBtn");
+    let guidedTour = null;
+    if (NS.Tour && typeof NS.Tour.create === "function") {
+      guidedTour = NS.Tour.create({
+        getMode: function () {
+          return cloakState.mode;
+        },
+        setMode: function (mode) {
+          setCloakMode(mode);
+        },
+        canStart: function () {
+          return !cloakState.isBusy;
+        },
+        beforeStart: function () {
+          if (isCanvasFullscreen) {
+            setCanvasFullscreen(false);
+          }
+        },
+      });
+    }
+
+    if (openTourBtn && guidedTour) {
+      openTourBtn.addEventListener("click", function () {
+        if (cloakState.isBusy) {
+          setCloakStatus("当前正在生成处理，请稍候完成后再打开使用教程。", "warning");
+          return;
+        }
+        guidedTour.start();
+      });
+    }
+
+    if (guidedTour) {
+      setTimeout(function () {
+        if (!cloakState.isBusy && !isCanvasFullscreen) {
+          guidedTour.startIfFirstVisit();
+        }
+      }, 260);
+    }
   }
 
   if (document.readyState === "loading") {
