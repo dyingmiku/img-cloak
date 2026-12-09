@@ -1,12 +1,13 @@
 /* ============================================================================
- * APNG 伪装与去伪装工具 v2.5.2 - 原生 6 步交互式实操引导引擎
+ * APNG 伪装与去伪装工具 v2.5.3 - 原生 6 步交互式实操引导引擎
  * 特点：
  *   - 零外部依赖，传统 IIFE 封装（window.APNGCloak.Tour），100% 兼容离线单文件与 file://
  *   - 通过独立的 data-tour 属性解耦定位，单一配置数组集中管理 6 步流程，缺失目标自动跳过不报错
- *   - 近距离步骤切换：SVG Mask 挖空与樱花粉高亮框 60fps 同步插值滑移变形 + 气泡平滑过渡
- *   - 远距离/手机端/切模式步骤：先淡出遮罩高亮与气泡 → 平滑滚动至目标稳定（350~450ms）→ 精准淡入
- *   - 支持独立 fixed 次级高亮环（第 2/3 步同步轻提示顶部模式按钮，不受父级层叠上下文遮挡）
- *   - 退出自动还原原伪装模式；点击第 6 步「开始使用」后触发 onComplete 回调提示重看入口
+ *   - 自研 rAF 缓动滚动（easeInOutCubic，动态时长 260~420ms），最后一帧精确衔接淡入亮框
+ *   - 远距离切换先柔和淡出（140ms）再滚屏、滚完柔和淡入（180ms），杜绝黑闪与漂移
+ *   - 同屏目标（含手机端完整可见的相邻步骤）不滚不隐，直接 60fps 滑移变形
+ *   - 防手机地址栏伸缩 resize 抖动（滚屏期间及结束后 150ms 内屏蔽纯纵向微抖动）
+ *   - GPU 合成加速：开启教程时挂 body.is-tour-open 暂关毛玻璃，气泡与高亮环走 translate3d
  * ============================================================================ */
 (function (root) {
   "use strict";
@@ -20,8 +21,10 @@
   const VIEWPORT_MARGIN = 12;
   const MODE_SWITCH_SETTLE_MS = 330;
   const GLIDE_TWEEN_MS = 280;
-  const SCROLL_MIN_SETTLE_MS = 350;
-  const SCROLL_MAX_SETTLE_MS = 450;
+  const FADE_OUT_MS = 140;
+  const SCROLL_MIN_MS = 260;
+  const SCROLL_MAX_MS = 420;
+  const RESIZE_GUARD_MS = 150;
 
   /**
    * 6 步实操引导单一配置数组（与页面坐标完全解耦，仅依赖 data-tour 语义标记）。
@@ -34,14 +37,14 @@
       media: [
         {
           assetKey: "full",
-          fallbackSrc: "assets/demo_full.png?v=2.5.2",
+          fallbackSrc: "assets/demo_full.png?v=2.5.3",
           label: "整图伪装",
           desc: "用表图整张盖住里图",
           alt: "整图伪装示意图",
         },
         {
           assetKey: "sticker",
-          fallbackSrc: "assets/demo_sticker.png?v=2.5.2",
+          fallbackSrc: "assets/demo_sticker.png?v=2.5.3",
           label: "贴图伪装",
           desc: "用贴图局部盖住里图",
           alt: "贴图伪装示意图",
@@ -138,6 +141,25 @@
   function easeOutCubic(t) {
     const inv = 1 - clamp(t, 0, 1);
     return 1 - inv * inv * inv;
+  }
+
+  function easeInOutCubic(t) {
+    const x = clamp(t, 0, 1);
+    return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+  }
+
+  function nowMs() {
+    return root.performance && typeof root.performance.now === "function"
+      ? root.performance.now()
+      : Date.now();
+  }
+
+  function instantScrollToY(y) {
+    try {
+      root.scrollTo({ top: y, behavior: "auto" });
+    } catch (_err) {
+      root.scrollTo(0, y);
+    }
   }
 
   function cloneRect(r) {
@@ -298,15 +320,19 @@
     let stepToken = 0;
     let rafId = 0;
     let tweenRafId = 0;
-    let scrollWaitRafId = 0;
+    let scrollAnimRafId = 0;
+    let fadeTimerId = 0;
     let settleTimerId = 0;
     let instantRestoreTimerId = 0;
-    let isAwaitingScrollReveal = false;
+    let isTransitioningScroll = false;
+    let ignoreResizeUntil = 0;
+    let lastViewportWidth = 0;
+    let stageHidden = false;
     let activePrimaryRects = [];
 
     // 延迟构建单一 DOM 根容器，不污染初始页面结构
     let rootEl = null;
-    let maskEl = null;
+    let maskCutoutsGroup = null;
     let ringsEl = null;
     let popoverEl = null;
     let arrowEl = null;
@@ -335,7 +361,7 @@
       svg.setAttribute("aria-hidden", "true");
 
       const defs = document.createElementNS(svgNS, "defs");
-      maskEl = document.createElementNS(svgNS, "mask");
+      const maskEl = document.createElementNS(svgNS, "mask");
       maskEl.setAttribute("id", "tourSpotlightMask");
 
       const baseWhite = document.createElementNS(svgNS, "rect");
@@ -344,8 +370,11 @@
       baseWhite.setAttribute("width", "100%");
       baseWhite.setAttribute("height", "100%");
       baseWhite.setAttribute("fill", "#FFFFFF");
-      baseWhite.setAttribute("data-mask-base", "1");
       maskEl.appendChild(baseWhite);
+
+      maskCutoutsGroup = document.createElementNS(svgNS, "g");
+      maskCutoutsGroup.setAttribute("class", "tour-mask-cutouts");
+      maskEl.appendChild(maskCutoutsGroup);
 
       defs.appendChild(maskEl);
       svg.appendChild(defs);
@@ -459,20 +488,33 @@
       }
     }
 
-    function cancelScrollWait() {
-      if (scrollWaitRafId) {
-        root.cancelAnimationFrame(scrollWaitRafId);
-        scrollWaitRafId = 0;
+    function cancelScrollAnim() {
+      if (scrollAnimRafId) {
+        root.cancelAnimationFrame(scrollAnimRafId);
+        scrollAnimRafId = 0;
       }
-      isAwaitingScrollReveal = false;
+      if (fadeTimerId) {
+        clearTimeout(fadeTimerId);
+        fadeTimerId = 0;
+      }
+      isTransitioningScroll = false;
     }
 
     function setStageHidden(hidden) {
+      const next = Boolean(hidden);
+      stageHidden = next;
+      if (maskCutoutsGroup) {
+        if (next) {
+          maskCutoutsGroup.classList.add("is-stage-hidden");
+        } else {
+          maskCutoutsGroup.classList.remove("is-stage-hidden");
+        }
+      }
       if (ringsEl) {
-        ringsEl.classList.toggle("is-stage-hidden", Boolean(hidden));
+        ringsEl.classList.toggle("is-stage-hidden", next);
       }
       if (popoverEl) {
-        popoverEl.classList.toggle("is-stage-hidden", Boolean(hidden));
+        popoverEl.classList.toggle("is-stage-hidden", next);
       }
     }
 
@@ -481,11 +523,16 @@
       popoverEl.classList.toggle("is-instant", Boolean(instant));
     }
 
+    function setPopoverCoords(x, y) {
+      if (!popoverEl) return;
+      popoverEl.style.setProperty("--tour-x", Math.round(x) + "px");
+      popoverEl.style.setProperty("--tour-y", Math.round(y) + "px");
+    }
+
     function clearCutouts() {
-      if (maskEl) {
-        const nodes = maskEl.querySelectorAll("rect:not([data-mask-base])");
-        for (let i = 0; i < nodes.length; i++) {
-          nodes[i].parentNode.removeChild(nodes[i]);
+      if (maskCutoutsGroup) {
+        while (maskCutoutsGroup.firstChild) {
+          maskCutoutsGroup.removeChild(maskCutoutsGroup.firstChild);
         }
       }
       if (ringsEl) {
@@ -495,19 +542,21 @@
     }
 
     function applyRectToNodes(cut, ring, rect, radius, ringClassName) {
-      cut.setAttribute("x", String(rect.left));
-      cut.setAttribute("y", String(rect.top));
-      cut.setAttribute("width", String(Math.max(0, rect.width)));
-      cut.setAttribute("height", String(Math.max(0, rect.height)));
+      const w = Math.max(0, rect.width);
+      const h = Math.max(0, rect.height);
+      cut.setAttribute("x", rect.left.toFixed(2));
+      cut.setAttribute("y", rect.top.toFixed(2));
+      cut.setAttribute("width", w.toFixed(2));
+      cut.setAttribute("height", h.toFixed(2));
       cut.setAttribute("rx", String(radius));
       cut.setAttribute("ry", String(radius));
       if (ring.className !== ringClassName) {
         ring.className = ringClassName;
       }
-      ring.style.left = rect.left + "px";
-      ring.style.top = rect.top + "px";
-      ring.style.width = Math.max(0, rect.width) + "px";
-      ring.style.height = Math.max(0, rect.height) + "px";
+      ring.style.transform =
+        "translate3d(" + rect.left.toFixed(2) + "px, " + rect.top.toFixed(2) + "px, 0)";
+      ring.style.width = w.toFixed(2) + "px";
+      ring.style.height = h.toFixed(2) + "px";
     }
 
     function renderCutoutsImmediate(primaryRects, secondaryRects) {
@@ -516,8 +565,8 @@
       const sList = secondaryRects || [];
       const total = pList.length + sList.length;
 
-      const existingCuts = maskEl
-        ? Array.prototype.slice.call(maskEl.querySelectorAll("rect:not([data-mask-base])"))
+      const existingCuts = maskCutoutsGroup
+        ? Array.prototype.slice.call(maskCutoutsGroup.children)
         : [];
       const existingRings = ringsEl
         ? Array.prototype.slice.call(ringsEl.children)
@@ -535,7 +584,7 @@
       while (existingCuts.length < total) {
         const cut = document.createElementNS(svgNS, "rect");
         cut.setAttribute("fill", "#000000");
-        maskEl.appendChild(cut);
+        maskCutoutsGroup.appendChild(cut);
         existingCuts.push(cut);
       }
       while (existingRings.length < total) {
@@ -555,8 +604,8 @@
     }
 
     /**
-     * 近距离步骤切换时，使用 rAF 逐帧同步插值 SVG Mask 挖空与高亮环位置/尺寸，
-     * 彻底杜绝暗色挖空与樱花粉边框不同步的问题。
+     * 同屏/近距离步骤切换时，使用 rAF 逐帧同步插值 SVG Mask 挖空与高亮环位置/尺寸，
+     * 杜绝暗色挖空与樱花粉边框不同步的问题。
      */
     function animatePrimaryCutouts(fromRects, toRects, secondaryRects, token) {
       cancelCutoutTween();
@@ -573,7 +622,7 @@
 
       const startRect = cloneRect(fromRects[0]);
       const endRect = cloneRect(toRects[0]);
-      const startTime = root.performance && root.performance.now ? root.performance.now() : Date.now();
+      const startTime = nowMs();
 
       function tick(now) {
         if (!isActive || token !== stepToken) {
@@ -629,7 +678,7 @@
           img.alt = item.alt || item.label || "";
           img.draggable = false;
           img.addEventListener("load", function () {
-            if (!isAwaitingScrollReveal) {
+            if (!isTransitioningScroll) {
               schedulePositionUpdate(true);
             }
           });
@@ -696,11 +745,11 @@
       const vw = document.documentElement.clientWidth || root.innerWidth || 360;
       const vh = root.innerHeight || document.documentElement.clientHeight || 640;
       popoverEl.style.maxHeight = Math.max(220, vh - VIEWPORT_MARGIN * 2) + "px";
-      const popRect = popoverEl.getBoundingClientRect();
-      const left = clamp(Math.round((vw - popRect.width) / 2), VIEWPORT_MARGIN, vw - popRect.width - VIEWPORT_MARGIN);
-      const top = clamp(Math.round((vh - popRect.height) / 2), VIEWPORT_MARGIN, vh - popRect.height - VIEWPORT_MARGIN);
-      popoverEl.style.left = left + "px";
-      popoverEl.style.top = top + "px";
+      const popW = popoverEl.offsetWidth || popoverEl.getBoundingClientRect().width;
+      const popH = popoverEl.offsetHeight || popoverEl.getBoundingClientRect().height;
+      const left = clamp(Math.round((vw - popW) / 2), VIEWPORT_MARGIN, vw - popW - VIEWPORT_MARGIN);
+      const top = clamp(Math.round((vh - popH) / 2), VIEWPORT_MARGIN, vh - popH - VIEWPORT_MARGIN);
+      setPopoverCoords(left, top);
       popoverEl.setAttribute("data-placement", "center");
       arrowEl.style.display = "none";
     }
@@ -710,9 +759,8 @@
       const vh = root.innerHeight || document.documentElement.clientHeight || 640;
       popoverEl.style.maxHeight = Math.max(200, vh - VIEWPORT_MARGIN * 2) + "px";
 
-      const popRect = popoverEl.getBoundingClientRect();
-      const popW = popRect.width;
-      const popH = popRect.height;
+      const popW = popoverEl.offsetWidth || popoverEl.getBoundingClientRect().width;
+      const popH = popoverEl.offsetHeight || popoverEl.getBoundingClientRect().height;
       const allProtectedRects = primaryCutouts.concat(secondaryCutouts || []);
 
       const candidates = [];
@@ -790,8 +838,7 @@
         return;
       }
 
-      popoverEl.style.left = Math.round(best.left) + "px";
-      popoverEl.style.top = Math.round(best.top) + "px";
+      setPopoverCoords(best.left, best.top);
       popoverEl.setAttribute("data-placement", best.placement);
 
       arrowEl.style.display = "block";
@@ -812,7 +859,7 @@
     }
 
     function updateLayoutNow(instantPopover) {
-      if (!isActive || isAwaitingScrollReveal || currentIndex < 0 || currentIndex >= TOUR_STEPS.length) {
+      if (!isActive || isTransitioningScroll || currentIndex < 0 || currentIndex >= TOUR_STEPS.length) {
         return;
       }
       if (instantPopover) {
@@ -838,7 +885,7 @@
     }
 
     function schedulePositionUpdate(instantPopover) {
-      if (!isActive || isAwaitingScrollReveal || rafId) return;
+      if (!isActive || isTransitioningScroll || rafId) return;
       if (instantPopover) {
         cancelCutoutTween();
         setPopoverInstant(true);
@@ -847,7 +894,7 @@
         }
         instantRestoreTimerId = setTimeout(function () {
           instantRestoreTimerId = 0;
-          if (isActive && !isAwaitingScrollReveal) {
+          if (isActive && !isTransitioningScroll) {
             setPopoverInstant(false);
           }
         }, 120);
@@ -867,8 +914,9 @@
       const vw = document.documentElement.clientWidth || root.innerWidth || 360;
       const vh = root.innerHeight || document.documentElement.clientHeight || 640;
 
-      // 桌面端目标已完整在当前视口内时，直接保持当前滚动位置，确保相邻步骤稳定走高亮滑移变形
-      if (vw > 768 && box.top >= 16 && box.bottom <= vh - 16) {
+      // 目标已完整在当前视口内时（桌面 16px 余量、手机 12px 余量），直接保持当前滚动位置，走 60fps 滑移变形
+      const pad = vw > 768 ? 16 : 12;
+      if (box.top >= pad && box.bottom <= vh - pad) {
         return scrollY;
       }
 
@@ -896,13 +944,13 @@
 
       if (isCompactViewport) {
         if (switchedMode) return true;
-        if (isInitialOpen) return scrollDelta > 24;
-        if (scrollDelta > 24) return true;
         const mobileBox = unionRects(cutouts);
-        if (mobileBox && (mobileBox.top < 18 || mobileBox.bottom > vh - 18)) {
-          return scrollDelta > 12;
+        // 手机端目标已完整在视口内时直接走同屏滑移，不滚不隐
+        if (mobileBox && mobileBox.top >= 12 && mobileBox.bottom <= vh - 12 && scrollDelta <= 4) {
+          return false;
         }
-        return false;
+        if (isInitialOpen) return scrollDelta > 20;
+        return scrollDelta > 20;
       }
 
       // 桌面端（vw > 768）：仅在目标确实超出视口且需较大幅度滚动（>160px）时才先隐后滚再淡入
@@ -916,62 +964,85 @@
       return false;
     }
 
-    function scrollAndWaitSettled(targetScrollY, token, onDone) {
-      cancelScrollWait();
-      const startScrollY = root.scrollY || root.pageYOffset || 0;
-      if (Math.abs(targetScrollY - startScrollY) <= 4 || prefersReducedMotion()) {
-        if (Math.abs(targetScrollY - startScrollY) > 2) {
-          root.scrollTo(0, targetScrollY);
+    /**
+     * 自研可控 rAF 缓动滚动（easeInOutCubic，按滚动距离动态计算 260~420ms 时长）：
+     * - 滚完的最后一帧精确落位并衔接淡入亮框，彻底消除提前弹窗漂移与滚完傻等
+     * - 滚动期间及结束后 150ms 内屏蔽手机浏览器地址栏伸缩导致的微小 resize 抖动
+     */
+    function animateScrollTo(targetScrollY, token, onDone) {
+      if (scrollAnimRafId) {
+        root.cancelAnimationFrame(scrollAnimRafId);
+        scrollAnimRafId = 0;
+      }
+      const startY = root.scrollY || root.pageYOffset || 0;
+      const delta = targetScrollY - startY;
+      const dist = Math.abs(delta);
+
+      if (dist <= 3 || prefersReducedMotion()) {
+        if (dist > 1) {
+          instantScrollToY(targetScrollY);
         }
-        scrollWaitRafId = root.requestAnimationFrame(function () {
-          scrollWaitRafId = 0;
-          if (!isActive || token !== stepToken) return;
-          isAwaitingScrollReveal = false;
-          onDone();
-        });
+        ignoreResizeUntil = Date.now() + RESIZE_GUARD_MS;
+        isTransitioningScroll = false;
+        onDone();
         return;
       }
 
-      isAwaitingScrollReveal = true;
-      try {
-        root.scrollTo({ top: targetScrollY, behavior: "smooth" });
-      } catch (_err) {
-        root.scrollTo(0, targetScrollY);
-      }
+      const duration = clamp(
+        Math.round(SCROLL_MIN_MS + (dist / 900) * (SCROLL_MAX_MS - SCROLL_MIN_MS)),
+        SCROLL_MIN_MS,
+        SCROLL_MAX_MS
+      );
+      const startTime = nowMs();
 
-      const startTime = root.performance && root.performance.now ? root.performance.now() : Date.now();
-      let lastY = startScrollY;
-      let stillFrames = 0;
-
-      function poll(now) {
+      function tick(now) {
         if (!isActive || token !== stepToken) {
-          scrollWaitRafId = 0;
-          isAwaitingScrollReveal = false;
+          scrollAnimRafId = 0;
+          isTransitioningScroll = false;
           return;
         }
         const elapsed = now - startTime;
-        const curY = root.scrollY || root.pageYOffset || 0;
-        if (Math.abs(curY - lastY) < 1.2) {
-          stillFrames++;
+        const t = clamp(elapsed / duration, 0, 1);
+        const nextY = t >= 1 ? targetScrollY : Math.round(startY + delta * easeInOutCubic(t));
+        instantScrollToY(nextY);
+
+        if (t < 1) {
+          scrollAnimRafId = root.requestAnimationFrame(tick);
         } else {
-          stillFrames = 0;
-        }
-        lastY = curY;
-
-        const reached = Math.abs(curY - targetScrollY) <= 2;
-        const settled = elapsed >= SCROLL_MIN_SETTLE_MS && (stillFrames >= 2 || reached);
-        const timedOut = elapsed >= SCROLL_MAX_SETTLE_MS;
-
-        if (settled || timedOut) {
-          scrollWaitRafId = 0;
-          isAwaitingScrollReveal = false;
+          scrollAnimRafId = 0;
+          ignoreResizeUntil = Date.now() + RESIZE_GUARD_MS;
+          isTransitioningScroll = false;
+          // 最后一帧精确落位，立即衔接淡入亮框
           onDone();
-          return;
         }
-        scrollWaitRafId = root.requestAnimationFrame(poll);
       }
 
-      scrollWaitRafId = root.requestAnimationFrame(poll);
+      scrollAnimRafId = root.requestAnimationFrame(tick);
+    }
+
+    function fadeOutThenScrollAndReveal(targetScrollY, step, index, token) {
+      cancelScrollAnim();
+      isTransitioningScroll = true;
+
+      const startScroll = function () {
+        if (!isActive || token !== stepToken) return;
+        clearCutouts();
+        animateScrollTo(targetScrollY, token, function () {
+          revealAfterScroll(step, index, token);
+        });
+      };
+
+      // 若当前处于可见状态，先柔和淡出高亮环、遮罩挖空与气泡（140ms）再滚屏，杜绝黑闪
+      if (!stageHidden && !prefersReducedMotion()) {
+        setStageHidden(true);
+        fadeTimerId = setTimeout(function () {
+          fadeTimerId = 0;
+          startScroll();
+        }, FADE_OUT_MS);
+      } else {
+        setStageHidden(true);
+        startScroll();
+      }
     }
 
     function revealAfterScroll(step, index, token) {
@@ -985,7 +1056,7 @@
       currentIndex = index;
       renderStepContent(step, index);
 
-      // 隐藏状态下先瞬时摆放到准确坐标，避免从屏幕外飞入错位，再柔和淡入
+      // 隐藏状态下先瞬时摆放到准确坐标并提交布局，再恢复过渡并柔和淡入（180ms）
       setPopoverInstant(true);
       if (step.target && primaryCutouts.length > 0) {
         renderCutoutsImmediate(primaryCutouts, secondaryCutouts);
@@ -996,11 +1067,8 @@
       }
       void popoverEl.offsetWidth;
 
+      setPopoverInstant(false);
       setStageHidden(false);
-      root.requestAnimationFrame(function () {
-        if (!isActive || token !== stepToken) return;
-        setPopoverInstant(false);
-      });
     }
 
     function goToStep(index, direction) {
@@ -1012,7 +1080,7 @@
 
       const token = ++stepToken;
       cancelCutoutTween();
-      cancelScrollWait();
+      cancelScrollAnim();
       if (settleTimerId) {
         clearTimeout(settleTimerId);
         settleTimerId = 0;
@@ -1037,19 +1105,17 @@
       const proceed = function () {
         if (!isActive || token !== stepToken) return;
 
-        // 第 6 步（无目标居中卡片）：淡出高亮框并平滑居中展示
+        // 第 6 步（无目标居中卡片）：柔和消隐高亮框并平滑居中展示
         if (!step.target) {
           currentIndex = index;
           clearCutouts();
           renderStepContent(step, index);
-          if (wasInitialOpen) {
+          if (wasInitialOpen || stageHidden) {
             setPopoverInstant(true);
             positionPopoverCentered();
             void popoverEl.offsetWidth;
+            setPopoverInstant(false);
             setStageHidden(false);
-            root.requestAnimationFrame(function () {
-              if (isActive && token === stepToken) setPopoverInstant(false);
-            });
           } else {
             setPopoverInstant(false);
             positionPopoverCentered();
@@ -1079,16 +1145,11 @@
         );
 
         if (scrollThenReveal) {
-          // 远距离 / 手机端 / 切模式：先隐藏高亮与气泡 → 平滑滚动至稳定 → 再在准确坐标淡入
-          setStageHidden(true);
-          clearCutouts();
-          scrollAndWaitSettled(targetScrollY, token, function () {
-            revealAfterScroll(step, index, token);
-          });
+          fadeOutThenScrollAndReveal(targetScrollY, step, index, token);
           return;
         }
 
-        // 近距离步骤切换：丝滑插值变形高亮框 + 气泡平滑滑移
+        // 同屏/近距离步骤切换：60fps 丝滑插值变形高亮框 + GPU 气泡平滑滑移
         const secondaryCutouts = step.secondaryTarget
           ? getVisibleSecondaryCutouts(step.secondaryTarget)
           : [];
@@ -1096,15 +1157,13 @@
         currentIndex = index;
         renderStepContent(step, index);
 
-        if (wasInitialOpen) {
+        if (wasInitialOpen || stageHidden) {
           setPopoverInstant(true);
           renderCutoutsImmediate(primaryCutouts, secondaryCutouts);
           positionPopoverForCutouts(step, primaryCutouts, secondaryCutouts);
           void popoverEl.offsetWidth;
+          setPopoverInstant(false);
           setStageHidden(false);
-          root.requestAnimationFrame(function () {
-            if (isActive && token === stepToken) setPopoverInstant(false);
-          });
         } else {
           setPopoverInstant(false);
           setStageHidden(false);
@@ -1116,19 +1175,34 @@
       if (modeWaitMs > 0) {
         const vw = document.documentElement.clientWidth || root.innerWidth || 360;
         if (vw <= 768) {
-          // 手机端切模式保持先隐藏再滚动淡入，避免重排期间错位
+          // 手机端切模式先柔和淡出（不硬清遮罩防黑闪），等布局展开后再滚屏并精准淡入
+          isTransitioningScroll = true;
           setStageHidden(true);
-          clearCutouts();
         }
         // 桌面端保留原高亮与 prevPrimaryRects，待布局展开完毕后直接平滑插值滑移至目标区域
-        settleTimerId = setTimeout(proceed, modeWaitMs);
+        settleTimerId = setTimeout(function () {
+          settleTimerId = 0;
+          isTransitioningScroll = false;
+          proceed();
+        }, modeWaitMs);
       } else {
         proceed();
       }
     }
 
-    function onWindowResizeOrScroll() {
-      if (!isActive || isAwaitingScrollReveal) return;
+    function onWindowScroll() {
+      if (!isActive || isTransitioningScroll) return;
+      schedulePositionUpdate(true);
+    }
+
+    function onWindowResize() {
+      if (!isActive || isTransitioningScroll) return;
+      const curVw = document.documentElement.clientWidth || root.innerWidth || 360;
+      // 滚屏结束后 150ms 内忽略手机地址栏收起/展开引起的纯纵向微小 resize 抖动
+      if (Date.now() < ignoreResizeUntil && Math.abs(curVw - lastViewportWidth) < 4) {
+        return;
+      }
+      lastViewportWidth = curVw;
       schedulePositionUpdate(true);
     }
 
@@ -1149,15 +1223,20 @@
       beforeStart();
       ensureDom();
       savedInitialMode = getMode() === "sticker" ? "sticker" : "full";
+      lastViewportWidth = document.documentElement.clientWidth || root.innerWidth || 360;
+      ignoreResizeUntil = 0;
       isActive = true;
       currentIndex = -1;
 
+      if (document.body) {
+        document.body.classList.add("is-tour-open");
+      }
       setStageHidden(true);
       rootEl.classList.add("is-open");
       rootEl.setAttribute("aria-hidden", "false");
 
-      root.addEventListener("resize", onWindowResizeOrScroll, { passive: true });
-      root.addEventListener("scroll", onWindowResizeOrScroll, true);
+      root.addEventListener("resize", onWindowResize, { passive: true });
+      root.addEventListener("scroll", onWindowScroll, true);
       document.addEventListener("keydown", onKeyDown, true);
 
       goToStep(0, 1);
@@ -1175,7 +1254,7 @@
       isActive = false;
       stepToken++;
       cancelCutoutTween();
-      cancelScrollWait();
+      cancelScrollAnim();
 
       if (settleTimerId) {
         clearTimeout(settleTimerId);
@@ -1190,8 +1269,8 @@
         rafId = 0;
       }
 
-      root.removeEventListener("resize", onWindowResizeOrScroll);
-      root.removeEventListener("scroll", onWindowResizeOrScroll, true);
+      root.removeEventListener("resize", onWindowResize);
+      root.removeEventListener("scroll", onWindowScroll, true);
       document.removeEventListener("keydown", onKeyDown, true);
 
       clearCutouts();
@@ -1200,6 +1279,9 @@
       if (rootEl) {
         rootEl.classList.remove("is-open");
         rootEl.setAttribute("aria-hidden", "true");
+      }
+      if (document.body) {
+        document.body.classList.remove("is-tour-open");
       }
 
       if (markDone !== false) {

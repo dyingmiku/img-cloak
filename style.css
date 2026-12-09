@@ -1,5 +1,5 @@
 /* ============================================================================
- * 凯酱 APNG伪装与去伪装工具 v2.5.2 - 轻二次元 / 清新樱花粉双色主题样式表
+ * 凯酱 APNG伪装与去伪装工具 v2.5.3 - 轻二次元 / 清新樱花粉双色主题样式表
  *   - 左侧伪装模块：樱花粉 / 莓果粉主调 (#F472B6 -> #EC4899)
  *   - 右侧去伪装模块：清新青绿 / 天蓝主调 (#34D399 / #0EA5E9)
  *   - 自定义站点 Logo + 高对比度图片框层级，100% 纯离线零外部依赖
@@ -2144,7 +2144,7 @@ button:disabled {
     gap: 10px;
   }
 
-  /* 手机端顶栏双行紧凑化：第1行 Logo+标题+v2.5.2 同行不折行；第2行 反馈+GitHub+QQ 同行不折行 */
+  /* 手机端顶栏双行紧凑化：第1行 Logo+标题+v2.5.3 同行不折行；第2行 反馈+GitHub+QQ 同行不折行 */
   .top-bar {
     flex-direction: column;
     align-items: stretch;
@@ -2455,8 +2455,16 @@ button:disabled {
 }
 
 /* ==========================================================================
- * 原生 6 步交互式实操引导教程（零外部依赖，兼容桌面与手机端严控防裁切）
+ * 原生 6 步交互式实操引导教程（零外部依赖，移动端 GPU 合成加速 + 柔和淡入淡出）
  * ========================================================================== */
+
+/* 教程开启期间临时关闭毛玻璃滤镜，根治移动端毛玻璃叠加全屏 SVG Mask 掉帧 */
+body.is-tour-open .main-panel,
+body.is-tour-open .mode-switch-bar {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
 .tour-root {
   position: fixed;
   inset: 0;
@@ -2483,20 +2491,35 @@ button:disabled {
   fill: rgba(15, 23, 42, 0.56);
 }
 
+/* SVG Mask 挖空组随高亮环与气泡同步柔和淡出/淡入，消除暗幕硬闪 */
+.tour-mask-cutouts {
+  opacity: 1;
+  transition: opacity 180ms ease;
+}
+
+.tour-mask-cutouts.is-stage-hidden {
+  opacity: 0;
+  transition: opacity 140ms ease;
+}
+
 .tour-rings-layer {
   position: fixed;
   inset: 0;
   pointer-events: none;
   opacity: 1;
-  transition: opacity 200ms ease;
+  will-change: opacity;
+  transition: opacity 180ms ease;
 }
 
 .tour-rings-layer.is-stage-hidden {
   opacity: 0;
+  transition: opacity 140ms ease;
 }
 
 .tour-spotlight-ring {
   position: fixed;
+  left: 0;
+  top: 0;
   border-radius: 14px;
   border: 2.5px solid var(--sakura-400);
   box-shadow:
@@ -2504,6 +2527,7 @@ button:disabled {
     0 0 22px rgba(236, 72, 153, 0.28);
   pointer-events: none;
   box-sizing: border-box;
+  will-change: transform, opacity;
 }
 
 /* 第 2/3 步顶部模式切换按钮的独立 fixed 轻量次级高亮环 */
@@ -2523,6 +2547,8 @@ button:disabled {
 
 .tour-secondary-ring {
   position: fixed;
+  left: 0;
+  top: 0;
   border-radius: 11px;
   border: 2px solid rgba(244, 114, 182, 0.88);
   box-shadow:
@@ -2530,12 +2556,17 @@ button:disabled {
     0 0 12px rgba(236, 72, 153, 0.22);
   pointer-events: none;
   box-sizing: border-box;
+  will-change: transform, opacity;
   animation: tourSecondaryGlow 1.9s ease-in-out infinite;
 }
 
 .tour-popover {
   position: fixed;
+  left: 0;
+  top: 0;
   z-index: 2;
+  --tour-x: 0px;
+  --tour-y: 0px;
   width: min(370px, calc(100vw - 24px));
   max-width: calc(100vw - 24px);
   padding: 14px 16px 13px;
@@ -2552,24 +2583,24 @@ button:disabled {
   overflow: visible;
   box-sizing: border-box;
   opacity: 1;
-  transform: translateY(0) scale(1);
+  transform: translate3d(var(--tour-x), var(--tour-y), 0) scale(1);
+  will-change: transform, opacity;
   transition:
-    left 280ms cubic-bezier(0.22, 1, 0.36, 1),
-    top 280ms cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 200ms ease,
-    transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+    transform 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 180ms ease;
 }
 
 .tour-popover.is-stage-hidden {
   opacity: 0;
-  transform: translateY(5px) scale(0.98);
+  transform: translate3d(var(--tour-x), calc(var(--tour-y) + 6px), 0) scale(0.98);
   pointer-events: none;
+  transition:
+    transform 140ms ease,
+    opacity 140ms ease;
 }
 
 .tour-popover.is-instant {
-  transition:
-    opacity 200ms ease,
-    transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: opacity 180ms ease;
 }
 
 .tour-popover.is-media-step {
@@ -3074,6 +3105,7 @@ button:disabled {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .tour-mask-cutouts,
   .tour-rings-layer,
   .tour-spotlight-ring,
   .tour-secondary-ring,
