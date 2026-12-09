@@ -1,5 +1,5 @@
 /* ============================================================================
- * APNG 伪装与去伪装工具 v2.2 - 前端交互与工作流控制器
+ * APNG 伪装与去伪装工具 v2.3 - 前端交互与工作流控制器
  * 特点：
  *   - 传统 IIFE 封装（无 ES module，file:// 双击零报错）
  *   - Blob Web Worker（单文件版与 https 版自动启用）+ 失败平滑降级为主线程异步分片
@@ -1274,7 +1274,7 @@
   }
 
   // ==========================================================================
-  // 3.5 免鉴权访问量 & 伪装图生成数量实时统计（Abacus + 历史基数 + 静默容错）
+  // 3.5 底部建站时长 / 距上次更新时长 & 免鉴权访问量/生成数量实时统计
   // ==========================================================================
 
   const ABACUS_BASE_URL = "https://abacus.jasoncameron.dev";
@@ -1284,9 +1284,21 @@
   const STATS_TIMEOUT_MS = 5000;
   const BATCH_REPORT_CAP = 20;
   const SESSION_VISIT_KEY = "apng_cloak_visited_dyingmiku";
+  const SITE_CREATED_TS = "2026-12-08T05:44:00+08:00";
+  const FALLBACK_LAST_UPDATED_TS = "2026-12-09T23:46:00+08:00";
+
+  function formatDurationDH(diffMs) {
+    const safeMs = Math.max(0, Number(diffMs) || 0);
+    const totalHours = Math.floor(safeMs / 3600000);
+    const days = Math.floor(totalHours / 24);
+    const hours = totalHours % 24;
+    return days + " d " + hours + " h";
+  }
 
   function createStatsTracker() {
     const footerEl = document.getElementById("siteFooter");
+    const uptimeEl = document.getElementById("statUptime");
+    const lastUpdateEl = document.getElementById("statLastUpdate");
     const visitCountEl = document.getElementById("statVisitCount");
     const generatedCountEl = document.getElementById("statGeneratedCount");
 
@@ -1296,22 +1308,36 @@
       (protocol === "http:" || protocol === "https:") &&
       typeof window.fetch === "function";
 
-    let statsAvailable = false;
+    const createdMs = Date.parse(SITE_CREATED_TS);
+    const lastUpdatedIso =
+      (typeof root.SITE_LAST_UPDATED_TS === "string" && root.SITE_LAST_UPDATED_TS) ||
+      FALLBACK_LAST_UPDATED_TS;
+    const lastUpdatedMs = Date.parse(lastUpdatedIso);
+
     let lastVisitRaw = 0;
     let lastGeneratedRaw = 0;
 
-    function hideFooter() {
-      if (footerEl) {
-        footerEl.classList.add("is-hidden");
+    function renderDurations() {
+      const now = Date.now();
+      if (uptimeEl && Number.isFinite(createdMs)) {
+        uptimeEl.textContent = formatDurationDH(now - createdMs);
+      }
+      if (lastUpdateEl && Number.isFinite(lastUpdatedMs)) {
+        lastUpdateEl.textContent = formatDurationDH(now - lastUpdatedMs);
       }
     }
 
     function renderCounts() {
-      if (!footerEl || !visitCountEl || !generatedCountEl) return;
+      if (!footerEl) return;
+      renderDurations();
       const totalVisits = VISIT_BASE_OFFSET + lastVisitRaw;
       const totalGenerated = GENERATED_BASE_OFFSET + lastGeneratedRaw;
-      visitCountEl.textContent = totalVisits.toLocaleString();
-      generatedCountEl.textContent = totalGenerated.toLocaleString();
+      if (visitCountEl) {
+        visitCountEl.textContent = totalVisits.toLocaleString();
+      }
+      if (generatedCountEl) {
+        generatedCountEl.textContent = totalGenerated.toLocaleString();
+      }
       footerEl.classList.remove("is-hidden");
     }
 
@@ -1370,8 +1396,11 @@
     }
 
     function init() {
+      // 无论在线或离线、接口是否已返回，均立即渲染建站时长、距上次更新时长与默认统计值
+      renderCounts();
+      setInterval(renderDurations, 60000);
+
       if (!isOnline || !footerEl) {
-        hideFooter();
         return;
       }
 
@@ -1388,13 +1417,11 @@
           }
           lastVisitRaw = values[0];
           lastGeneratedRaw = values[1];
-          statsAvailable = true;
           renderCounts();
         })
         .catch(function () {
-          // 请求超时、离线或被拦截器拦截时静默隐藏，绝不影响主功能
-          statsAvailable = false;
-          hideFooter();
+          // 请求超时、离线或被拦截器拦截时静默保留默认显示，绝不影响主功能
+          renderCounts();
         });
     }
 
@@ -1419,9 +1446,7 @@
             } else {
               lastGeneratedRaw += 1;
             }
-            if (statsAvailable) {
-              renderCounts();
-            }
+            renderCounts();
           } catch (_err) {
             // 静默终止本批后续上报，避免触发网络报错或限流重试风暴
             break;
@@ -1446,6 +1471,8 @@
     GENERATED_BASE_OFFSET: GENERATED_BASE_OFFSET,
     TIMEOUT_MS: STATS_TIMEOUT_MS,
     BATCH_REPORT_CAP: BATCH_REPORT_CAP,
+    SITE_CREATED_TS: SITE_CREATED_TS,
+    formatDurationDH: formatDurationDH,
   };
 
   // ==========================================================================
@@ -1503,12 +1530,50 @@
     const statsTracker = createStatsTracker();
     statsTracker.init();
 
-    // 环境提示与 File System Access API 能力降级提示
-    const envHintEl = document.getElementById("envHint");
-    if (!SUPPORTS_DIR_PICKER) {
-      envHintEl.textContent =
-        "当前环境（file:// 或浏览器限制）不支持直接写入本地目录：目录选择与自动保存已禁用，批量处理将自动打包 .zip 下载";
-      envHintEl.classList.add("is-fallback");
+    // 右上角 QQ 联系胶囊一键复制（支持安全上下文 clipboard API 与离线/移动端 execCommand 兜底）
+    const copyQqBtn = document.getElementById("copyQqBtn");
+    const copyQqText = document.getElementById("copyQqText");
+    let copyQqTimer = null;
+
+    async function copyTextToClipboard(text) {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+        try {
+          await navigator.clipboard.writeText(text);
+          return true;
+        } catch (_err) {}
+      }
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.setAttribute("readonly", "");
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        ta.style.left = "-9999px";
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        const ok = document.execCommand("copy");
+        document.body.removeChild(ta);
+        return ok;
+      } catch (_err2) {
+        return false;
+      }
+    }
+
+    if (copyQqBtn && copyQqText) {
+      const qqNum = copyQqBtn.getAttribute("data-qq") || "1457732749";
+      const defaultLabel = "QQ：" + qqNum;
+      copyQqBtn.addEventListener("click", async function () {
+        const copied = await copyTextToClipboard(qqNum);
+        copyQqBtn.classList.add("is-copied");
+        copyQqText.textContent = copied ? "已复制 QQ" : "QQ：" + qqNum;
+        if (copyQqTimer) clearTimeout(copyQqTimer);
+        copyQqTimer = setTimeout(function () {
+          copyQqBtn.classList.remove("is-copied");
+          copyQqText.textContent = defaultLabel;
+          copyQqTimer = null;
+        }, 2000);
+      });
     }
 
     // ------------------------------------------------------------------------
@@ -1674,7 +1739,7 @@
         coverHintSummaryEl.classList.add("is-off");
         return;
       }
-      const posLabel = COVER_HINT_POS_LABELS[coverHintPosSelect.value] || "正中央上方";
+      const posLabel = COVER_HINT_POS_LABELS[coverHintPosSelect.value] || "左下角";
       const sizeVal = clampCoverHintFontSize(coverHintFontSizeInput.value);
       coverHintSummaryEl.textContent = posLabel + " · 字号 " + sizeVal;
       coverHintSummaryEl.classList.remove("is-off");
@@ -1724,9 +1789,12 @@
       updateProtectionSummary();
     }
 
-    // ---- 贴图伪装实时编辑画布实例、白边调节与全屏专注模式联动 ----
+    // ---- 贴图伪装实时编辑画布实例、白边调节与全屏专注模式（DOM Portal 防移动端露底） ----
     let stickerEditor = null;
     let isCanvasFullscreen = false;
+    let savedFullscreenScrollY = 0;
+    let stickerEditorOriginParent = null;
+    let stickerEditorOriginNextSibling = null;
     let lastEditorState = {
       count: 0,
       selectedId: null,
@@ -1770,10 +1838,47 @@
       const next = Boolean(active && cloakState.mode === "sticker");
       if (isCanvasFullscreen === next) return;
       isCanvasFullscreen = next;
-      if (appShellEl) {
-        appShellEl.classList.toggle("is-canvas-fullscreen", next);
+
+      if (next) {
+        savedFullscreenScrollY = window.scrollY || window.pageYOffset || 0;
+        if (stickerEditorCol && stickerEditorCol.parentNode !== document.body) {
+          stickerEditorOriginParent = stickerEditorCol.parentNode;
+          stickerEditorOriginNextSibling = stickerEditorCol.nextSibling;
+          document.body.appendChild(stickerEditorCol);
+        }
+        if (stickerEditorCol) {
+          stickerEditorCol.classList.add("is-fullscreen-portal");
+        }
+        document.documentElement.classList.add("is-canvas-fullscreen");
+        document.body.classList.add("is-canvas-fullscreen");
+        if (appShellEl) {
+          appShellEl.classList.add("is-canvas-fullscreen");
+        }
+      } else {
+        if (stickerEditorCol) {
+          stickerEditorCol.classList.remove("is-fullscreen-portal");
+          if (stickerEditorOriginParent && stickerEditorCol.parentNode !== stickerEditorOriginParent) {
+            if (
+              stickerEditorOriginNextSibling &&
+              stickerEditorOriginNextSibling.parentNode === stickerEditorOriginParent
+            ) {
+              stickerEditorOriginParent.insertBefore(
+                stickerEditorCol,
+                stickerEditorOriginNextSibling
+              );
+            } else {
+              stickerEditorOriginParent.appendChild(stickerEditorCol);
+            }
+          }
+        }
+        document.documentElement.classList.remove("is-canvas-fullscreen");
+        document.body.classList.remove("is-canvas-fullscreen");
+        if (appShellEl) {
+          appShellEl.classList.remove("is-canvas-fullscreen");
+        }
+        window.scrollTo(0, savedFullscreenScrollY);
       }
-      document.body.classList.toggle("is-canvas-fullscreen", next);
+
       if (stickerEditor) {
         requestAnimationFrame(function () {
           stickerEditor.render();

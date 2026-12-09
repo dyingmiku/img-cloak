@@ -1,6 +1,7 @@
 /* ============================================================================
- * APNG 伪装与去伪装工具 v2.2 - 贴图伪装（高级微调）实时编辑画布
+ * APNG 伪装与去伪装工具 v2.3 - 贴图伪装（高级微调）实时编辑画布
  * 升级特性：
+ *   - 自动裁切贴纸多余透明留白（Alpha > 8 最小外接矩形 + 2px 抗锯齿余量），选框与手柄紧贴实体
  *   - 独立多贴图混搭：每个贴纸实例独立保存图片源、坐标、缩放、旋转、翻转与纯白描边粗细
  *   - 极简三控手柄：中间拖拽移动、右上角 × 删除、右下角【缩放 + 旋转合一】手柄（±4° 自动吸附）
  *   - 纯白轮廓描边（0~20）：按贴纸 Alpha 透明通道多角度偏移膨胀生成圆润纯白外描边
@@ -21,6 +22,69 @@
   const MIN_STROKE_WIDTH = 0;
   const MAX_STROKE_WIDTH = 20;
   const STROKE_REF_DIM = 720.0;
+  const ALPHA_TRIM_THRESHOLD = 8;
+  const ALPHA_TRIM_MARGIN = 2;
+
+  /**
+   * 扫描 RGBA 像素 Alpha 通道，计算非透明像素（alpha > 8）最小外接矩形并四周保留 2px 抗锯齿余量裁切；
+   * 若整图全透明则原样返回绝不报错。
+   */
+  function trimDecodedTransparentMargins(decoded, alphaThreshold, margin) {
+    if (!decoded || !decoded.width || !decoded.height || !decoded.data) {
+      return decoded;
+    }
+    const w = decoded.width;
+    const h = decoded.height;
+    const data = decoded.data;
+    const thresh = typeof alphaThreshold === "number" ? alphaThreshold : ALPHA_TRIM_THRESHOLD;
+    const pad = typeof margin === "number" ? margin : ALPHA_TRIM_MARGIN;
+
+    let minX = w;
+    let minY = h;
+    let maxX = -1;
+    let maxY = -1;
+
+    for (let y = 0; y < h; y++) {
+      const rowOff = y * w * 4;
+      for (let x = 0; x < w; x++) {
+        if (data[rowOff + x * 4 + 3] > thresh) {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+
+    // 整图全透明：保持原图返回
+    if (maxX < minX || maxY < minY) {
+      return decoded;
+    }
+
+    const x0 = Math.max(0, minX - pad);
+    const y0 = Math.max(0, minY - pad);
+    const x1 = Math.min(w, maxX + 1 + pad);
+    const y1 = Math.min(h, maxY + 1 + pad);
+    const newW = x1 - x0;
+    const newH = y1 - y0;
+
+    if (x0 === 0 && y0 === 0 && newW === w && newH === h) {
+      return decoded;
+    }
+
+    const cropped = new Uint8Array(newW * newH * 4);
+    for (let row = 0; row < newH; row++) {
+      const srcStart = ((y0 + row) * w + x0) * 4;
+      const srcEnd = srcStart + newW * 4;
+      cropped.set(data.subarray(srcStart, srcEnd), row * newW * 4);
+    }
+
+    return {
+      width: newW,
+      height: newH,
+      data: cropped,
+    };
+  }
 
   function clamp(val, min, max) {
     return val < min ? min : val > max ? max : val;
@@ -275,13 +339,23 @@
 
     function normalizeSource(source) {
       if (!source || !source.decoded) return null;
-      const srcCanvas = source.canvas || rgbaToOffscreenCanvas(source.decoded);
+      const trimmedDecoded = trimDecodedTransparentMargins(source.decoded);
+      const wasTrimmed =
+        trimmedDecoded.width !== source.decoded.width ||
+        trimmedDecoded.height !== source.decoded.height;
+      const srcCanvas =
+        !wasTrimmed && source.canvas
+          ? source.canvas
+          : rgbaToOffscreenCanvas(trimmedDecoded);
       if (!srcCanvas) return null;
-      const whiteMask = source.whiteMask || buildWhiteSilhouetteCanvas(srcCanvas);
+      const whiteMask =
+        !wasTrimmed && source.whiteMask
+          ? source.whiteMask
+          : buildWhiteSilhouetteCanvas(srcCanvas);
       return {
         key: String(source.key || "custom_" + Date.now() + "_" + Math.random().toString(36).slice(2, 7)),
         name: String(source.name || "贴纸"),
-        decoded: source.decoded,
+        decoded: trimmedDecoded,
         canvas: srcCanvas,
         whiteMask: whiteMask,
       };
@@ -1344,6 +1418,9 @@
     SNAP_THRESHOLD_DEG: SNAP_THRESHOLD_DEG,
     MIN_STROKE_WIDTH: MIN_STROKE_WIDTH,
     MAX_STROKE_WIDTH: MAX_STROKE_WIDTH,
+    ALPHA_TRIM_THRESHOLD: ALPHA_TRIM_THRESHOLD,
+    ALPHA_TRIM_MARGIN: ALPHA_TRIM_MARGIN,
+    trimDecodedTransparentMargins: trimDecodedTransparentMargins,
     clampStrokeWidth: clampStrokeWidth,
     normalizeAngleDeg: normalizeAngleDeg,
     snapAngleDeg: snapAngleDeg,

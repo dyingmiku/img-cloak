@@ -1,5 +1,5 @@
 /* ============================================================================
- * 凯酱 APNG伪装与去伪装工具 v2.2 - 轻二次元 / 清新樱花粉双色主题样式表
+ * 凯酱 APNG伪装与去伪装工具 v2.3 - 轻二次元 / 清新樱花粉双色主题样式表
  *   - 左侧伪装模块：樱花粉 / 莓果粉主调 (#F472B6 -> #EC4899)
  *   - 右侧去伪装模块：清新青绿 / 天蓝主调 (#34D399 / #0EA5E9)
  *   - 自定义站点 Logo + 高对比度图片框层级，100% 纯离线零外部依赖
@@ -148,20 +148,48 @@ body {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 8px;
 }
 
-.env-hint {
+.feedback-label {
   font-size: 12px;
+  font-weight: 500;
   color: var(--text-muted);
+  white-space: nowrap;
 }
 
-.env-hint.is-fallback {
-  color: var(--status-warning-fg);
-  background-color: var(--status-warning-bg);
-  padding: 3px 10px;
-  border-radius: 8px;
-  border: 1px solid #FDE68A;
+.qq-contact-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--sakura-700);
+  background: linear-gradient(135deg, #FFFFFF 0%, #FFF1F6 100%);
+  border: 1px solid var(--sakura-300);
+  box-shadow: 0 2px 8px rgba(236, 72, 153, 0.12);
+  white-space: nowrap;
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.16s ease, box-shadow 0.16s ease;
+}
+
+.qq-contact-btn:hover {
+  background: linear-gradient(135deg, #FFF5F8 0%, var(--sakura-100) 100%);
+  border-color: var(--sakura-500);
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(236, 72, 153, 0.2);
+}
+
+.qq-contact-btn.is-copied {
+  background: linear-gradient(135deg, #ECFDF5 0%, #D1FAE5 100%);
+  border-color: var(--mint-500);
+  color: #065F46;
+  box-shadow: 0 2px 10px rgba(16, 185, 129, 0.18);
+}
+
+.qq-icon {
+  flex-shrink: 0;
 }
 
 /* 保留醒目的深黑底白字 GitHub 开源仓库按钮 */
@@ -634,53 +662,70 @@ body {
   display: block;
 }
 
-/* 全屏专注编辑模式（隐藏多余区块，解除 backdrop-filter 对 fixed 定位的约束） */
+/* 全屏专注编辑模式（DOM 临时挂载至 document.body 并隐藏 #appShell，彻底规避移动端层叠上下文露底） */
+html.is-canvas-fullscreen,
 body.is-canvas-fullscreen {
-  overflow: hidden;
-}
-
-.app-shell.is-canvas-fullscreen .main-panel.panel-cloak {
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-}
-
-.app-shell.is-canvas-fullscreen #stickerEditorCol {
-  position: fixed;
-  inset: 0;
-  z-index: 220;
-  width: 100vw;
-  height: 100vh;
-  height: 100dvh;
-  padding: 12px 16px;
-  margin: 0;
-  background: linear-gradient(160deg, #FFF5F8 0%, #FDF2F8 45%, #F8FAFC 100%);
-  display: flex;
-  flex-direction: column;
-  opacity: 1;
-  visibility: visible;
-  pointer-events: auto;
-  transform: none;
-  overflow: hidden;
-}
-
-.app-shell.is-canvas-fullscreen .sticker-editor-block {
-  flex: 1 1 0;
-  min-height: 0;
+  overflow: hidden !important;
+  overscroll-behavior: none;
+  touch-action: none;
   height: 100%;
 }
 
-.app-shell.is-canvas-fullscreen .sticker-fullscreen-bar {
+body.is-canvas-fullscreen #appShell {
+  display: none !important;
+}
+
+#stickerEditorCol.is-fullscreen-portal {
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 9999 !important;
+  width: 100vw !important;
+  height: 100vh !important;
+  height: 100dvh !important;
+  padding: 12px 14px !important;
+  margin: 0 !important;
+  background-color: #FFF7FA !important;
+  background-image: linear-gradient(160deg, #FFF5F8 0%, #FDF2F8 45%, #F8FAFC 100%) !important;
+  display: flex !important;
+  flex-direction: column !important;
+  opacity: 1 !important;
+  visibility: visible !important;
+  pointer-events: auto !important;
+  transform: none !important;
+  overflow: hidden !important;
+  box-sizing: border-box;
+}
+
+#stickerEditorCol.is-fullscreen-portal .sticker-editor-block {
+  flex: 1 1 0;
+  min-height: 0;
+  height: 100%;
   display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
-.app-shell.is-canvas-fullscreen .section-header-editor {
-  display: none;
+#stickerEditorCol.is-fullscreen-portal .sticker-fullscreen-bar {
+  display: flex !important;
+  flex-shrink: 0;
 }
 
-.app-shell.is-canvas-fullscreen .sticker-canvas-wrap {
+#stickerEditorCol.is-fullscreen-portal .section-header-editor {
+  display: none !important;
+}
+
+#stickerEditorCol.is-fullscreen-portal .sticker-preset-bar {
+  flex-shrink: 0;
+}
+
+#stickerEditorCol.is-fullscreen-portal .sticker-canvas-wrap {
   flex: 1 1 0 !important;
   height: auto !important;
-  min-height: 200px !important;
+  min-height: 180px !important;
+}
+
+#stickerEditorCol.is-fullscreen-portal .sticker-toolbar {
+  flex-shrink: 0;
 }
 
 /* 预设贴图横向滚动栏（位于实时编辑画布正上方，支持拖拽投放与单击添加） */
@@ -1922,16 +1967,23 @@ button:disabled {
   align-items: center;
   justify-content: center;
   flex-wrap: wrap;
-  gap: 2px 6px;
-  padding: 4px 14px;
-  border-radius: 999px;
-  background-color: rgba(255, 255, 255, 0.72);
-  border: 1px solid rgba(244, 114, 182, 0.16);
+  gap: 3px 7px;
+  padding: 6px 15px;
+  border-radius: 18px;
+  background-color: rgba(255, 255, 255, 0.78);
+  border: 1px solid rgba(244, 114, 182, 0.18);
   color: var(--text-muted);
   font-size: 12px;
   line-height: 1.5;
   max-width: 100%;
   box-shadow: 0 2px 8px rgba(236, 72, 153, 0.04);
+}
+
+.stat-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  white-space: nowrap;
 }
 
 .stat-num {
