@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>凯酱 APNG图片伪装工具 v2.5</title>
-  <link rel="icon" type="image/png" href="logo.png?v=2.5" />
-  <link rel="apple-touch-icon" href="logo.png?v=2.5" />
-  <link rel="stylesheet" href="style.css?v=2.5" />
+  <title>凯酱 APNG图片伪装工具 v2.5.2</title>
+  <link rel="icon" type="image/png" href="logo.png?v=2.5.2" />
+  <link rel="apple-touch-icon" href="logo.png?v=2.5.2" />
+  <link rel="stylesheet" href="style.css?v=2.5.2" />
   <script>
     (function (w) {
       "use strict";
@@ -50,10 +50,10 @@
     <header class="top-bar">
       <h1 class="app-title">
         <span class="brand-emblem">
-          <img class="brand-logo" src="logo.png?v=2.5" alt="IMG-Cloak Logo" width="28" height="28" />
+          <img class="brand-logo" src="logo.png?v=2.5.2" alt="IMG-Cloak Logo" width="28" height="28" />
         </span>
         <span class="app-title-text">凯酱 APNG图片伪装工具</span>
-        <span class="version-pill">v2.5<span class="hide-mobile"> 纯前端离线版</span></span>
+        <span class="version-pill">v2.5.2<span class="hide-mobile"> 纯前端离线版</span></span>
       </h1>
       <div class="top-bar-right">
         <span class="feedback-label"><span class="hide-mobile">功能/bug</span>反馈：</span>
@@ -107,7 +107,7 @@
         <!-- 伪装模式全宽分段开关（带平滑滑动指示层：整图伪装 / 贴图伪装） -->
         <div id="cloakModeSwitch" class="mode-switch-bar" data-tour="mode-switch" role="tablist" aria-label="伪装模式切换">
           <span class="mode-switch-slider" aria-hidden="true"></span>
-          <button id="modeFullBtn" type="button" class="mode-pill-btn is-active" role="tab" aria-selected="true" data-mode="full">
+          <button id="modeFullBtn" type="button" class="mode-pill-btn is-active" role="tab" aria-selected="true" data-mode="full" data-tour="mode-full-btn">
             <span class="mode-btn-icon" aria-hidden="true">
               <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
                 <rect x="2.5" y="3.5" width="11" height="10" rx="2.2" />
@@ -121,7 +121,7 @@
               <span class="mode-btn-sub">经典双图模式</span>
             </span>
           </button>
-          <button id="modeStickerBtn" type="button" class="mode-pill-btn" role="tab" aria-selected="false" data-mode="sticker">
+          <button id="modeStickerBtn" type="button" class="mode-pill-btn" role="tab" aria-selected="false" data-mode="sticker" data-tour="mode-sticker-btn">
             <span class="mode-btn-icon" aria-hidden="true">
               <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M10 2.6l1.7 4.2 4.3 1.7-4.3 1.7-1.7 4.2-1.7-4.2-4.3-1.7 4.3-1.7L10 2.6z" />
@@ -618,15 +618,15 @@
     </footer>
   </div>
 
-  <!-- 全部使用本地传统 defer 脚本（禁止 type="module"，确保 file:// 双击零报错；附加 ?v=2.5 防缓存） -->
-  <script defer src="libs/pako.min.js?v=2.5" data-worker-bundle="pako"></script>
-  <script defer src="libs/jszip.min.js?v=2.5"></script>
-  <script defer src="js/png-codec.js?v=2.5" data-worker-bundle="png-codec"></script>
-  <script defer src="js/hidden-protector.js?v=2.5" data-worker-bundle="hidden-protector"></script>
-  <script defer src="js/apng-engine.js?v=2.5" data-worker-bundle="apng-engine"></script>
-  <script defer src="js/stickers-manifest.js?v=2.5"></script>
-  <script defer src="js/sticker-editor.js?v=2.5"></script>
-  <script defer src="js/tour.js?v=2.5"></script>
-  <script defer src="js/app.js?v=2.5"></script>
+  <!-- 全部使用本地传统 defer 脚本（禁止 type="module"，确保 file:// 双击零报错；附加 ?v=2.5.2 防缓存） -->
+  <script defer src="libs/pako.min.js?v=2.5.2" data-worker-bundle="pako"></script>
+  <script defer src="libs/jszip.min.js?v=2.5.2"></script>
+  <script defer src="js/png-codec.js?v=2.5.2" data-worker-bundle="png-codec"></script>
+  <script defer src="js/hidden-protector.js?v=2.5.2" data-worker-bundle="hidden-protector"></script>
+  <script defer src="js/apng-engine.js?v=2.5.2" data-worker-bundle="apng-engine"></script>
+  <script defer src="js/stickers-manifest.js?v=2.5.2"></script>
+  <script defer src="js/sticker-editor.js?v=2.5.2"></script>
+  <script defer src="js/tour.js?v=2.5.2"></script>
+  <script defer src="js/app.js?v=2.5.2"></script>
 </body>
 </html>

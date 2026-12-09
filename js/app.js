@@ -1,5 +1,5 @@
 /* ============================================================================
- * APNG 伪装与去伪装工具 v2.5 - 前端交互与工作流控制器
+ * APNG 伪装与去伪装工具 v2.5.2 - 前端交互与工作流控制器
  * 特点：
  *   - 传统 IIFE 封装（无 ES module，file:// 双击零报错）
  *   - Blob Web Worker（单文件版与 https 版自动启用）+ 失败平滑降级为主线程异步分片
@@ -3331,6 +3331,50 @@
     // 原生 6 步交互式实操引导教程（首次访问自动弹出 + 标题栏「使用教程」随时重看）
     // ------------------------------------------------------------------------
     const openTourBtn = document.getElementById("openTourBtn");
+    let tourBtnPulseCleanupTimer = 0;
+
+    function highlightTourTriggerAfterFinish(info) {
+      if (!openTourBtn) return;
+
+      const modeRestored = Boolean(info && info.modeRestored);
+      const rect = openTourBtn.getBoundingClientRect();
+      const vh = window.innerHeight || document.documentElement.clientHeight || 640;
+      const scrollY = window.scrollY || window.pageYOffset || 0;
+      const isVisible = rect.top >= 12 && rect.bottom <= vh - 12;
+      const needScroll = !isVisible || scrollY > 40;
+
+      if (needScroll) {
+        try {
+          window.scrollTo({ top: 0, behavior: "smooth" });
+        } catch (_err) {
+          window.scrollTo(0, 0);
+        }
+      }
+
+      const startDelay = needScroll ? 400 : modeRestored ? 320 : 90;
+      setTimeout(function () {
+        if (!openTourBtn) return;
+        if (tourBtnPulseCleanupTimer) {
+          clearTimeout(tourBtnPulseCleanupTimer);
+          tourBtnPulseCleanupTimer = 0;
+        }
+        openTourBtn.classList.remove("is-tour-pulse");
+        void openTourBtn.offsetWidth;
+        openTourBtn.classList.add("is-tour-pulse");
+
+        const cleanup = function () {
+          openTourBtn.classList.remove("is-tour-pulse");
+          openTourBtn.removeEventListener("animationend", cleanup);
+          if (tourBtnPulseCleanupTimer) {
+            clearTimeout(tourBtnPulseCleanupTimer);
+            tourBtnPulseCleanupTimer = 0;
+          }
+        };
+        openTourBtn.addEventListener("animationend", cleanup);
+        tourBtnPulseCleanupTimer = setTimeout(cleanup, 1500);
+      }, startDelay);
+    }
+
     let guidedTour = null;
     if (NS.Tour && typeof NS.Tour.create === "function") {
       guidedTour = NS.Tour.create({
@@ -3348,6 +3392,7 @@
             setCanvasFullscreen(false);
           }
         },
+        onComplete: highlightTourTriggerAfterFinish,
       });
     }
 

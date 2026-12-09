@@ -1,5 +1,5 @@
 /* ============================================================================
- * 凯酱 APNG伪装与去伪装工具 v2.5 - 轻二次元 / 清新樱花粉双色主题样式表
+ * 凯酱 APNG伪装与去伪装工具 v2.5.2 - 轻二次元 / 清新樱花粉双色主题样式表
  *   - 左侧伪装模块：樱花粉 / 莓果粉主调 (#F472B6 -> #EC4899)
  *   - 右侧去伪装模块：清新青绿 / 天蓝主调 (#34D399 / #0EA5E9)
  *   - 自定义站点 Logo + 高对比度图片框层级，100% 纯离线零外部依赖
@@ -310,6 +310,48 @@ body {
 
 .btn-tour-trigger:active:not(:disabled) {
   transform: translateY(0);
+}
+
+/* 第 6 步「开始使用」结束后：使用教程按钮 2 次樱花粉高亮呼吸闪烁提示 */
+@keyframes tourBtnPulseGlow {
+  0% {
+    transform: scale(1);
+    border-color: var(--sakura-300);
+    background: linear-gradient(135deg, #FFFFFF 0%, #FFF1F6 100%);
+    box-shadow: 0 2px 6px rgba(236, 72, 153, 0.14);
+  }
+  25% {
+    transform: scale(1.09);
+    border-color: var(--sakura-500);
+    background: linear-gradient(135deg, #FFF5F8 0%, var(--sakura-100) 100%);
+    box-shadow:
+      0 0 0 5px rgba(244, 114, 182, 0.34),
+      0 0 18px rgba(236, 72, 153, 0.48);
+  }
+  50% {
+    transform: scale(1);
+    border-color: var(--sakura-300);
+    background: linear-gradient(135deg, #FFFFFF 0%, #FFF1F6 100%);
+    box-shadow: 0 2px 8px rgba(236, 72, 153, 0.16);
+  }
+  75% {
+    transform: scale(1.09);
+    border-color: var(--sakura-500);
+    background: linear-gradient(135deg, #FFF5F8 0%, var(--sakura-100) 100%);
+    box-shadow:
+      0 0 0 5px rgba(244, 114, 182, 0.34),
+      0 0 18px rgba(236, 72, 153, 0.48);
+  }
+  100% {
+    transform: scale(1);
+    border-color: var(--sakura-300);
+    background: linear-gradient(135deg, #FFFFFF 0%, #FFF1F6 100%);
+    box-shadow: 0 2px 6px rgba(236, 72, 153, 0.1);
+  }
+}
+
+.btn-tour-trigger.is-tour-pulse {
+  animation: tourBtnPulseGlow 1.35s ease-in-out 1;
 }
 
 .panel-accent-bar {
@@ -2102,7 +2144,7 @@ button:disabled {
     gap: 10px;
   }
 
-  /* 手机端顶栏双行紧凑化：第1行 Logo+标题+v2.5 同行不折行；第2行 反馈+GitHub+QQ 同行不折行 */
+  /* 手机端顶栏双行紧凑化：第1行 Logo+标题+v2.5.2 同行不折行；第2行 反馈+GitHub+QQ 同行不折行 */
   .top-bar {
     flex-direction: column;
     align-items: stretch;
@@ -2445,6 +2487,12 @@ button:disabled {
   position: fixed;
   inset: 0;
   pointer-events: none;
+  opacity: 1;
+  transition: opacity 200ms ease;
+}
+
+.tour-rings-layer.is-stage-hidden {
+  opacity: 0;
 }
 
 .tour-spotlight-ring {
@@ -2456,18 +2504,33 @@ button:disabled {
     0 0 22px rgba(236, 72, 153, 0.28);
   pointer-events: none;
   box-sizing: border-box;
-  transition: left 140ms ease, top 140ms ease, width 140ms ease, height 140ms ease;
 }
 
-@keyframes tourPopoverIn {
-  from {
-    opacity: 0;
-    transform: translateY(4px) scale(0.985);
+/* 第 2/3 步顶部模式切换按钮的独立 fixed 轻量次级高亮环 */
+@keyframes tourSecondaryGlow {
+  0%,
+  100% {
+    box-shadow:
+      0 0 0 2.5px rgba(244, 114, 182, 0.22),
+      0 0 12px rgba(236, 72, 153, 0.22);
   }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
+  50% {
+    box-shadow:
+      0 0 0 4px rgba(244, 114, 182, 0.34),
+      0 0 18px rgba(236, 72, 153, 0.36);
   }
+}
+
+.tour-secondary-ring {
+  position: fixed;
+  border-radius: 11px;
+  border: 2px solid rgba(244, 114, 182, 0.88);
+  box-shadow:
+    0 0 0 2.5px rgba(244, 114, 182, 0.22),
+    0 0 12px rgba(236, 72, 153, 0.22);
+  pointer-events: none;
+  box-sizing: border-box;
+  animation: tourSecondaryGlow 1.9s ease-in-out infinite;
 }
 
 .tour-popover {
@@ -2488,7 +2551,25 @@ button:disabled {
   flex-direction: column;
   overflow: visible;
   box-sizing: border-box;
-  animation: tourPopoverIn 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  transition:
+    left 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    top 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 200ms ease,
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.tour-popover.is-stage-hidden {
+  opacity: 0;
+  transform: translateY(5px) scale(0.98);
+  pointer-events: none;
+}
+
+.tour-popover.is-instant {
+  transition:
+    opacity 200ms ease,
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .tour-popover.is-media-step {
@@ -2654,6 +2735,15 @@ button:disabled {
   filter: drop-shadow(0 3px 6px rgba(15, 23, 42, 0.1));
 }
 
+.tour-media-caption {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  text-align: center;
+}
+
 .tour-media-label {
   display: inline-flex;
   align-items: center;
@@ -2667,6 +2757,12 @@ button:disabled {
   font-weight: 700;
   line-height: 1.35;
   white-space: nowrap;
+}
+
+.tour-media-desc {
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: #52525B;
 }
 
 /* 第 6 步使用提醒列表与底注 */
@@ -2784,6 +2880,135 @@ button:disabled {
   transform: translateY(-0.5px);
 }
 
+/* 桌面端放大教程卡片尺寸与字号，提升大屏阅读舒适度；手机端保持紧凑适配 */
+@media (min-width: 769px) {
+  .tour-popover {
+    width: min(468px, calc(100vw - 32px));
+    padding: 20px 22px 18px;
+    border-radius: 18px;
+  }
+
+  .tour-popover.is-media-step {
+    width: min(560px, calc(100vw - 32px));
+  }
+
+  .tour-popover.is-centered {
+    width: min(484px, calc(100vw - 32px));
+    padding: 22px 24px 20px;
+  }
+
+  .tour-header {
+    margin-bottom: 12px;
+  }
+
+  .tour-title-group {
+    gap: 9px;
+  }
+
+  .tour-step-badge {
+    padding: 3px 10px;
+    font-size: 12.5px;
+  }
+
+  .tour-title {
+    font-size: 18.5px;
+    line-height: 1.35;
+  }
+
+  .tour-skip-btn {
+    font-size: 13px;
+    padding: 4px 8px;
+  }
+
+  .tour-body {
+    gap: 10px;
+  }
+
+  .tour-desc {
+    font-size: 15px;
+    line-height: 1.7;
+  }
+
+  .tour-media-grid {
+    gap: 14px;
+  }
+
+  .tour-media-card {
+    padding: 12px 12px 10px;
+    border-radius: 14px;
+    gap: 8px;
+  }
+
+  .tour-media-stage {
+    height: 186px;
+  }
+
+  .tour-media-caption {
+    gap: 5px;
+  }
+
+  .tour-media-label {
+    font-size: 13.5px;
+    padding: 2.5px 12px;
+  }
+
+  .tour-media-desc {
+    font-size: 13px;
+    line-height: 1.45;
+  }
+
+  .tour-tip-list {
+    gap: 9px;
+  }
+
+  .tour-tip-list li {
+    font-size: 15px;
+    line-height: 1.55;
+    padding: 9px 13px 9px 28px;
+    border-radius: 10px;
+  }
+
+  .tour-tip-list li::before {
+    left: 12px;
+    top: 17px;
+    width: 7px;
+    height: 7px;
+  }
+
+  .tour-footnote {
+    font-size: 13px;
+    margin-top: 4px;
+  }
+
+  .tour-footer {
+    margin-top: 16px;
+    padding-top: 13px;
+  }
+
+  .tour-dots {
+    gap: 6px;
+  }
+
+  .tour-dot {
+    width: 7px;
+    height: 7px;
+  }
+
+  .tour-dot.is-active {
+    width: 20px;
+  }
+
+  .tour-nav-actions {
+    gap: 9px;
+  }
+
+  .tour-btn-prev,
+  .tour-btn-next {
+    font-size: 14px;
+    padding: 7px 18px;
+  }
+}
+
 @media (max-width: 640px) {
   .tour-popover,
   .tour-popover.is-media-step,
@@ -2808,18 +3033,27 @@ button:disabled {
   }
 
   .tour-media-card {
-    padding: 6px 6px 5px;
+    padding: 6px 6px 6px;
     border-radius: 10px;
     gap: 4px;
   }
 
   .tour-media-stage {
-    height: 112px;
+    height: 108px;
+  }
+
+  .tour-media-caption {
+    gap: 3px;
   }
 
   .tour-media-label {
     font-size: 11px;
     padding: 1px 8px;
+  }
+
+  .tour-media-desc {
+    font-size: 10.5px;
+    line-height: 1.3;
   }
 
   .tour-tip-list li {
@@ -2835,15 +3069,23 @@ button:disabled {
 
 @media (max-height: 680px) {
   .tour-media-stage {
-    height: 94px;
+    height: 92px;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .tour-rings-layer,
   .tour-spotlight-ring,
+  .tour-secondary-ring,
   .tour-popover,
   .tour-dot {
     animation: none !important;
     transition: none !important;
+  }
+
+  .btn-tour-trigger.is-tour-pulse {
+    animation: none !important;
+    border-color: var(--sakura-500);
+    box-shadow: 0 0 0 4px rgba(244, 114, 182, 0.34);
   }
 }
