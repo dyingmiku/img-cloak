@@ -1,12 +1,12 @@
 /* ============================================================================
- * APNG 伪装与去伪装工具 v2.3.1 - 贴图伪装（高级微调）实时编辑画布
+ * APNG 伪装与去伪装工具 v2.4 - 贴图伪装（高级微调）实时编辑画布
  * 升级特性：
  *   - 自动裁切贴纸多余透明留白（Alpha > 8 最小外接矩形 + 2px 抗锯齿余量），选框与手柄紧贴实体
  *   - 独立多贴图混搭：每个贴纸实例独立保存图片源、坐标、缩放、旋转、翻转与纯白描边粗细
  *   - 极简三控手柄：中间拖拽移动、右上角 × 删除、右下角【缩放 + 旋转合一】手柄（±4° 自动吸附）
  *   - 纯白轮廓描边（0~20）：按贴纸 Alpha 透明通道多角度偏移膨胀生成圆润纯白外描边
  *   - 支持预设贴图拖拽精准投放（含落点跟随预览）与单击添加、复制上一张
- *   - 精准手机滑屏修复：touch-action: pan-y + 仅在命中原图 B / 贴纸 / 手柄时阻止默认滚动
+ *   - 精准手机滑屏修复：touch-action: pan-y + 仅在命中里图 / 贴纸 / 手柄时阻止默认滚动
  * ============================================================================ */
 (function (root) {
   "use strict";
@@ -294,7 +294,7 @@
     let selectedId = null;
     let nextStickerId = 1;
     let defaultStrokeWidth = 0;
-    let pendingSource = null; // 未导入原图 B 时暂存待投放贴纸
+    let pendingSource = null; // 未导入里图 时暂存待投放贴纸
     let lastUsedSource = null; // 最近使用过的贴纸源（用于重置或空画布复制）
 
     let activeInteraction = null; // { type: 'move'|'transform', pointerId, stickerId, ... }
@@ -384,9 +384,9 @@
         if (!hasBase) {
           if (pendingSource) {
             emptyEl.textContent =
-              "已选贴纸「" + pendingSource.name + "」，请先导入左侧原图 B";
+              "已选贴图「" + pendingSource.name + "」，请先导入里图";
           } else {
-            emptyEl.textContent = "请先在左侧导入原图 B，再从上方贴图库点击或拖入贴纸";
+            emptyEl.textContent = "请先导入里图，再从上方贴图库点击或拖入贴图";
           }
         }
       }
@@ -428,7 +428,7 @@
       baseCanvas = decoded ? rgbaToOffscreenCanvas(decoded) : null;
       strokeCache.clear();
 
-      // 若此前用户已先选了贴纸（或有最近贴纸且画布为空），导入原图 B 后自动居中放置
+      // 若此前用户已先选了贴纸（或有最近贴纸且画布为空），导入里图 后自动居中放置
       if (baseCanvas && stickers.length === 0) {
         const autoSrc = pendingSource || lastUsedSource;
         if (autoSrc) {
@@ -876,13 +876,13 @@
         return;
       }
 
-      // 棋盘格 + 原图 B
+      // 棋盘格 + 里图
       drawCheckerboard(ctx, imageRect.x, imageRect.y, imageRect.w, imageRect.h);
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = "high";
       ctx.drawImage(baseCanvas, imageRect.x, imageRect.y, imageRect.w, imageRect.h);
 
-      // 贴纸层（严格裁切于原图 B 内，所见即所得）
+      // 贴纸层（严格裁切于里图 内，所见即所得）
       if (stickers.length > 0) {
         ctx.save();
         ctx.beginPath();
@@ -1028,7 +1028,7 @@
       }
     }
 
-    // ---- 精准手机滑屏判定：仅在命中原图 B / 贴纸 / 手柄时阻止默认滚动 ----
+    // ---- 精准手机滑屏判定：仅在命中里图 / 贴纸 / 手柄时阻止默认滚动 ----
     canvas.addEventListener(
       "touchstart",
       function (ev) {
@@ -1075,7 +1075,7 @@
       const pos = getCanvasPosFromClient(ev.clientX, ev.clientY);
       const hit = hitTest(pos, isTouch);
 
-      // 触摸在原图 B 以外空白边距且未命中任何贴纸/手柄：直接放行给浏览器上下滑屏，并取消选中
+      // 触摸在里图 以外空白边距且未命中任何贴纸/手柄：直接放行给浏览器上下滑屏，并取消选中
       if (isTouch && hit.kind === "none" && !isInsideImageRect(pos)) {
         if (selectedId !== null) {
           selectedId = null;
@@ -1140,7 +1140,7 @@
         return;
       }
 
-      // 点击原图 B 空白处取消选中
+      // 点击里图 空白处取消选中
       if (selectedId !== null) {
         selectedId = null;
         notifyChange();
@@ -1291,14 +1291,14 @@
     }
 
     /**
-     * 按原图 B 的原始高清像素分辨率合成全部贴纸（含等比换算后的纯白轮廓描边，超界自动裁切）。
+     * 按里图 的原始高清像素分辨率合成全部贴纸（含等比换算后的纯白轮廓描边，超界自动裁切）。
      */
     function composeHighResCoverRgba() {
       if (!baseDecoded || !baseCanvas) {
-        throw new Error("请先导入原图 B");
+        throw new Error("请先导入里图");
       }
       if (stickers.length === 0) {
-        throw new Error("画布中当前没有贴纸，请先从贴图库选择或导入贴纸");
+        throw new Error("画布中当前没有贴图，请先从贴图库选择或导入贴图");
       }
 
       const w = baseDecoded.width;
@@ -1310,7 +1310,7 @@
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = "high";
 
-      // 1. 绘制完整原图 B
+      // 1. 绘制完整里图
       ctx.drawImage(baseCanvas, 0, 0, w, h);
 
       // 2. 按图层顺序绘制全部独立贴纸（含纯白 Alpha 外轮廓描边，超界天然裁切）

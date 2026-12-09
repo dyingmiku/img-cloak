@@ -1,5 +1,5 @@
 /* ============================================================================
- * 凯酱 APNG伪装与去伪装工具 v2.3.1 - 轻二次元 / 清新樱花粉双色主题样式表
+ * 凯酱 APNG伪装与去伪装工具 v2.4 - 轻二次元 / 清新樱花粉双色主题样式表
  *   - 左侧伪装模块：樱花粉 / 莓果粉主调 (#F472B6 -> #EC4899)
  *   - 右侧去伪装模块：清新青绿 / 天蓝主调 (#34D399 / #0EA5E9)
  *   - 自定义站点 Logo + 高对比度图片框层级，100% 纯离线零外部依赖
@@ -65,6 +65,8 @@ body {
   margin: 0;
   padding: 0;
   min-height: 100%;
+  max-width: 100%;
+  overflow-x: clip;
   background-color: var(--bg-page);
   background-image:
     radial-gradient(ellipse 60% 50% at 8% 6%, rgba(251, 207, 232, 0.55) 0%, rgba(255, 245, 248, 0) 70%),
@@ -80,6 +82,8 @@ body {
 
 .app-shell {
   min-height: 100vh;
+  max-width: 100%;
+  overflow-x: clip;
   display: flex;
   flex-direction: column;
   padding: 14px 16px;
@@ -230,6 +234,8 @@ body {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 14px;
   align-items: stretch;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .main-panel {
@@ -243,6 +249,7 @@ body {
   flex-direction: column;
   gap: 12px;
   min-width: 0;
+  max-width: 100%;
   box-shadow:
     0 12px 32px rgba(236, 72, 153, 0.06),
     0 2px 8px rgba(15, 23, 42, 0.035);
@@ -738,6 +745,8 @@ body.is-canvas-fullscreen #appShell {
   background-color: #FFF5F8;
   border: 1px solid var(--sakura-200);
   flex-shrink: 0;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .sticker-preset-head {
@@ -745,6 +754,7 @@ body.is-canvas-fullscreen #appShell {
   align-items: center;
   justify-content: space-between;
   gap: 6px;
+  min-width: 0;
 }
 
 .sticker-preset-label {
@@ -779,6 +789,8 @@ body.is-canvas-fullscreen #appShell {
   gap: 8px;
   overflow-x: auto;
   overflow-y: hidden;
+  min-width: 0;
+  max-width: 100%;
   padding: 2px 2px 5px;
   -webkit-overflow-scrolling: touch;
   scrollbar-width: thin;
@@ -2042,21 +2054,110 @@ button:disabled {
 }
 
 @media (max-width: 640px) {
+  .hide-mobile {
+    display: none !important;
+  }
+
   .app-shell {
-    padding: 10px 8px;
+    padding: 8px 8px 12px;
+    gap: 10px;
+  }
+
+  /* 手机端顶栏双行紧凑化：第1行 Logo+标题+v2.4 同行不折行；第2行 反馈+GitHub+QQ 同行不折行 */
+  .top-bar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+    padding: 0 2px;
+  }
+
+  .app-title {
+    flex-wrap: nowrap;
+    gap: 6px;
+    font-size: 14.5px;
+    min-width: 0;
+  }
+
+  .app-title-text {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .brand-emblem {
+    width: 26px;
+    height: 26px;
+    border-radius: 7px;
+  }
+
+  .version-pill {
+    padding: 1px 7px;
+    font-size: 10.5px;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .top-bar-right {
+    flex-wrap: nowrap;
+    gap: 6px;
+    min-width: 0;
+    justify-content: flex-start;
+  }
+
+  .feedback-label {
+    font-size: 11.5px;
+    flex-shrink: 0;
+  }
+
+  .github-link,
+  .qq-contact-btn {
+    padding: 4px 9px;
+    font-size: 11.5px;
+    gap: 4px;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .github-icon,
+  .qq-icon {
+    width: 13px;
+    height: 13px;
   }
 
   .main-panel {
-    padding: 13px 12px;
+    padding: 12px 10px;
     border-radius: 14px;
+    gap: 10px;
   }
 
   .workspace-grid {
     grid-template-columns: minmax(0, 1fr);
     min-height: auto;
+    min-width: 0;
   }
 
-  /* 手机端伪装模块纵向动线重排：表图+里图 -> (贴图模式编辑画布) -> 生成按钮+状态栏 -> 伪装图预览 -> 参数设置区 */
+  .control-card,
+  .cloak-settings-block,
+  .cloak-action-block,
+  .sub-card,
+  .sticker-canvas-wrap,
+  .sticker-toolbar {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .help-popover {
+    max-width: min(220px, calc(100vw - 44px));
+  }
+
+  .panel-cloak .cloak-inputs-col .box-block:nth-child(2) .help-popover {
+    left: auto;
+    right: -12px;
+  }
+
+  /* 手机端伪装模块纵向动线重排：
+   *   整图模式：标题/切换 -> 双输入框并排 -> 生成+状态 -> 伪装图预览 -> 参数设置区
+   *   贴图模式：标题/切换 -> 预设贴图库 -> 双输入框并排(贴图|里图) -> 实时画布+工具条 -> 生成+状态 -> 伪装图预览 -> 参数设置区 */
   .panel-cloak > .panel-title {
     order: 0;
   }
@@ -2114,26 +2215,105 @@ button:disabled {
   }
 
   .sticker-preset-item {
-    width: 48px;
-    height: 48px;
+    width: 46px;
+    height: 46px;
   }
 
   .panel-cloak > .workspace-grid {
     display: contents;
   }
 
-  .panel-cloak .cloak-inputs-col {
+  /* 手机端贴图模式解包中列，使预设贴图库上移至双输入框正上方 */
+  .app-shell.is-sticker-mode .panel-cloak .cloak-editor-col,
+  .app-shell.is-sticker-mode .panel-cloak .sticker-editor-block {
+    display: contents;
+  }
+
+  .app-shell.is-sticker-mode .panel-cloak #stickerPresetSection {
     order: 1;
   }
 
-  .panel-cloak .cloak-editor-col {
+  /* 手机端左侧双输入框（表图/里图 或 贴图/里图）左右 50/50 并排，高度压缩至 ~140px 释放首屏 */
+  .panel-cloak .cloak-inputs-col {
     order: 2;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 8px;
+    align-items: stretch;
   }
 
-  .panel-cloak .sticker-canvas-wrap {
+  .panel-cloak .cloak-inputs-col .box-block {
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .panel-cloak .cloak-inputs-col .section-header {
+    min-height: 24px;
+    gap: 4px;
+  }
+
+  .panel-cloak .cloak-inputs-col .btn-mini {
+    padding: 2px 6px;
+    font-size: 10.5px;
+    gap: 2px;
+  }
+
+  .panel-cloak .cloak-inputs-col .btn-mini .btn-icon {
+    width: 11px;
+    height: 11px;
+  }
+
+  .panel-cloak .cloak-inputs-col .image-box {
+    min-height: 0;
+    padding: 7px 6px 6px;
+    gap: 4px;
+  }
+
+  .panel-cloak .cloak-inputs-col .image-stage {
     flex: none;
-    height: 320px;
-    min-height: 320px;
+    height: 118px;
+    min-height: 118px;
+  }
+
+  .panel-cloak .cloak-inputs-col .placeholder-stack {
+    gap: 3px;
+    padding: 4px;
+  }
+
+  .panel-cloak .cloak-inputs-col .placeholder-icon svg {
+    width: 21px;
+    height: 21px;
+  }
+
+  .panel-cloak .cloak-inputs-col .placeholder-title {
+    font-size: 16px;
+    padding: 1px 6px;
+  }
+
+  .panel-cloak .cloak-inputs-col .image-placeholder {
+    font-size: 11px;
+    line-height: 1.25;
+  }
+
+  .panel-cloak .cloak-inputs-col .mobile-placeholder-note {
+    font-size: 10px;
+    line-height: 1.25;
+    padding: 0;
+  }
+
+  .app-shell.is-sticker-mode .panel-cloak .section-header-editor {
+    order: 3;
+  }
+
+  .app-shell.is-sticker-mode .panel-cloak .sticker-canvas-wrap {
+    order: 3;
+    flex: none;
+    height: 300px;
+    min-height: 300px;
+  }
+
+  .app-shell.is-sticker-mode .panel-cloak .sticker-toolbar {
+    order: 3;
   }
 
   .panel-cloak > .cloak-control-card {
@@ -2141,15 +2321,15 @@ button:disabled {
   }
 
   .panel-cloak .cloak-action-block {
-    order: 3;
-  }
-
-  .panel-cloak .cloak-preview-col {
     order: 4;
   }
 
-  .panel-cloak .cloak-settings-block {
+  .panel-cloak .cloak-preview-col {
     order: 5;
+  }
+
+  .panel-cloak .cloak-settings-block {
+    order: 6;
     background-color: var(--bg-surface);
     border: 1px solid rgba(244, 114, 182, 0.16);
     border-radius: 12px;

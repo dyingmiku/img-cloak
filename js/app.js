@@ -1,5 +1,5 @@
 /* ============================================================================
- * APNG 伪装与去伪装工具 v2.3.1 - 前端交互与工作流控制器
+ * APNG 伪装与去伪装工具 v2.4 - 前端交互与工作流控制器
  * 特点：
  *   - 传统 IIFE 封装（无 ES module，file:// 双击零报错）
  *   - Blob Web Worker（单文件版与 https 版自动启用）+ 失败平滑降级为主线程异步分片
@@ -2231,22 +2231,22 @@
                   if (info.insideCanvas) {
                     const placed = stickerEditor.dropStickerAtClientPoint(entry, dropX, dropY);
                     if (placed) {
-                      setCloakStatus("已精准投放贴纸：" + entry.name, "info");
+                      setCloakStatus("已精准投放贴图：" + entry.name, "info");
                     } else {
                       setCloakStatus(
-                        "已选贴纸「" + entry.name + "」，请先导入左侧原图 B。",
+                        "已选贴图「" + entry.name + "」，请先导入里图。",
                         "info"
                       );
                     }
                   }
                 } else if (stickerEditor) {
-                  // 单击预设贴图直接往画布中央新增一个贴纸
+                  // 单击预设贴图直接往画布中央新增一个贴图
                   const placed = stickerEditor.addStickerWithSource(entry);
                   if (placed) {
-                    setCloakStatus("已添加贴纸：" + entry.name, "info");
+                    setCloakStatus("已添加贴图：" + entry.name, "info");
                   } else {
                     setCloakStatus(
-                      "已选贴纸「" + entry.name + "」，请先导入左侧原图 B。",
+                      "已选贴图「" + entry.name + "」，请先导入里图。",
                       "info"
                     );
                   }
@@ -2306,9 +2306,9 @@
             decoded: decoded,
           });
           if (placed) {
-            setCloakStatus("已新增自定义贴纸：" + file.name, "info");
+            setCloakStatus("已新增自定义贴图：" + file.name, "info");
           } else {
-            setCloakStatus("已选贴纸「" + file.name + "」，请先导入左侧原图 B。", "info");
+            setCloakStatus("已选贴图「" + file.name + "」，请先导入里图。", "info");
           }
         }
         syncStickerToolbarState();
@@ -2317,7 +2317,7 @@
         if (token === cloakState.coverLoadToken) {
           cloakState.coverDecoded = null;
           syncStickerToolbarState();
-          setCloakStatus("贴纸图 A 解码失败：" + (err && err.message ? err.message : err), "error");
+          setCloakStatus("贴图解码失败：" + (err && err.message ? err.message : err), "error");
         }
         return null;
       }
@@ -2339,7 +2339,7 @@
           cloakState.hiddenDecoded = null;
           if (stickerEditor) stickerEditor.setBaseDecoded(null);
           syncStickerToolbarState();
-          setCloakStatus("原图 B 解码失败：" + (err && err.message ? err.message : err), "error");
+          setCloakStatus("里图解码失败：" + (err && err.message ? err.message : err), "error");
         }
         return null;
       }
@@ -2427,25 +2427,25 @@
       }
 
       if (isSticker) {
-        if (coverSectionLabel) coverSectionLabel.textContent = "贴纸图 A";
+        if (coverSectionLabel) coverSectionLabel.textContent = "贴图";
         if (coverHelpPopover) {
           coverHelpPopover.textContent =
-            "上传自定义透明底 PNG 贴纸直接新增到画布，支持与上方预设贴图库自由混搭多种贴纸";
+            "上传自定义透明底 PNG 贴图直接新增到画布，支持与上方预设贴图库自由混搭多种贴图";
         }
-        if (coverPlaceholderTitle) coverPlaceholderTitle.textContent = "贴纸图 A";
-        coverBox.setDefaultPlaceholder("导入拖入 贴纸（直接新增）");
+        if (coverPlaceholderTitle) coverPlaceholderTitle.textContent = "贴图";
+        coverBox.setDefaultPlaceholder("导入拖入 贴图");
 
-        if (hiddenSectionLabel) hiddenSectionLabel.textContent = "原图 B";
+        if (hiddenSectionLabel) hiddenSectionLabel.textContent = "里图";
         if (hiddenHelpPopover) {
           hiddenHelpPopover.textContent =
-            "贴图伪装模式下仅支持导入单张原图 B，合成的新表图与原图尺寸 1:1 保持一致";
+            "贴图伪装模式下仅支持导入单张里图，合成的新表图与里图尺寸 1:1 保持一致";
         }
-        if (hiddenPlaceholderTitle) hiddenPlaceholderTitle.textContent = "原图 B";
-        hiddenBox.setDefaultPlaceholder("导入拖入 原图");
+        if (hiddenPlaceholderTitle) hiddenPlaceholderTitle.textContent = "里图";
+        hiddenBox.setDefaultPlaceholder("导入拖入 里图");
 
         if (protectionHelpPopover) {
           protectionHelpPopover.textContent =
-            "贴图模式下仅对原图 B 应用 AI 对抗噪点与随机哈希扰动（自动跳过 pHash 微裁切以防原图跳动）；取消勾选则跳过全部保护";
+            "贴图模式下仅对里图应用 AI 对抗噪点与随机哈希扰动（自动跳过 pHash 微裁切以防查看原图跳动）；取消勾选则跳过全部保护";
         }
 
         if (!cloakState.hiddenSingleFile && cloakState.hiddenBatchFiles.length > 0) {
@@ -2454,15 +2454,15 @@
           cloakState.hiddenDecoded = null;
           cloakState.hiddenBatchFiles = [];
           cloakState.hiddenBatchFolderName = "";
-          hiddenBox.setFilePreview(firstFile, "原图 B");
+          hiddenBox.setFilePreview(firstFile, "里图");
         } else if (cloakState.hiddenSingleFile) {
-          hiddenBox.setFilePreview(cloakState.hiddenSingleFile, "原图 B");
+          hiddenBox.setFilePreview(cloakState.hiddenSingleFile, "里图");
         }
 
         syncProtectionControls();
         ensureStickerEditorSynced();
         setCloakStatus(
-          "已切换至【贴图伪装（高级微调）】模式：导入原图 B 后，可直接拖动或点击上方预设贴图自由混搭遮挡。",
+          "已切换至【贴图伪装（高级微调）】模式：导入里图后，可直接拖动或点击预设贴图自由混搭遮挡。",
           "info"
         );
       } else {
@@ -2563,7 +2563,7 @@
       cloakState.coverDecoded = null;
       coverBox.setFilePreview(file, "");
       if (cloakState.mode === "sticker") {
-        setCloakStatus("正在新增贴纸：" + file.name + " ...", "info");
+        setCloakStatus("正在新增贴图：" + file.name + " ...", "info");
         decodeAndAddCustomCoverToEditor(file);
       } else {
         setCloakStatus("已加载表图：" + file.name, "info");
@@ -2580,8 +2580,8 @@
       cloakState.hiddenBatchFiles = [];
       cloakState.hiddenBatchFolderName = "";
       if (cloakState.mode === "sticker") {
-        hiddenBox.setFilePreview(file, "原图 B");
-        setCloakStatus("已加载原图 B：" + file.name, "info");
+        hiddenBox.setFilePreview(file, "里图");
+        setCloakStatus("已加载里图：" + file.name, "info");
         decodeAndFeedHiddenForEditor(file);
       } else {
         hiddenBox.setFilePreview(file, "单图模式");
@@ -2723,7 +2723,7 @@
 
       if (isStickerMode) {
         if (!cloakState.hiddenSingleFile) {
-          setCloakStatus("请先导入或拖入【原图 B】。", "warning");
+          setCloakStatus("请先导入或拖入【里图】。", "warning");
           return;
         }
         if (!stickerEditor) {
@@ -2736,15 +2736,15 @@
         try {
           await ensureStickerEditorSynced();
           if (!cloakState.hiddenDecoded) {
-            setCloakStatus("原图 B 解码未完成，请重新导入图片。", "warning");
+            setCloakStatus("里图解码未完成，请重新导入图片。", "warning");
             return;
           }
           if (stickerEditor.getCount() === 0) {
-            setCloakStatus("画布中当前没有贴纸，请先从上方贴图库选择或导入贴纸。", "warning");
+            setCloakStatus("画布中当前没有贴图，请先从预设贴图库选择或导入贴图。", "warning");
             return;
           }
 
-          setCloakStatus("正在按原图高清分辨率合成贴图并封装 APNG...", "info");
+          setCloakStatus("正在按里图高清分辨率合成贴图并封装 APNG...", "info");
           await yieldToUI();
 
           const hiddenFile = cloakState.hiddenSingleFile;

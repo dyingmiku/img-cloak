@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>凯酱 APNG图片伪装工具 v2.3.1</title>
-  <link rel="icon" type="image/png" href="logo.png?v=2.3.1" />
-  <link rel="apple-touch-icon" href="logo.png?v=2.3.1" />
-  <link rel="stylesheet" href="style.css?v=2.3.1" />
+  <title>凯酱 APNG图片伪装工具 v2.4</title>
+  <link rel="icon" type="image/png" href="logo.png?v=2.4" />
+  <link rel="apple-touch-icon" href="logo.png?v=2.4" />
+  <link rel="stylesheet" href="style.css?v=2.4" />
   <script>
     (function (w) {
       "use strict";
@@ -50,13 +50,13 @@
     <header class="top-bar">
       <h1 class="app-title">
         <span class="brand-emblem">
-          <img class="brand-logo" src="logo.png?v=2.3.1" alt="IMG-Cloak Logo" width="28" height="28" />
+          <img class="brand-logo" src="logo.png?v=2.4" alt="IMG-Cloak Logo" width="28" height="28" />
         </span>
-        <span>凯酱 APNG图片伪装工具</span>
-        <span class="version-pill">v2.3.1 纯前端离线版</span>
+        <span class="app-title-text">凯酱 APNG图片伪装工具</span>
+        <span class="version-pill">v2.4<span class="hide-mobile"> 纯前端离线版</span></span>
       </h1>
       <div class="top-bar-right">
-        <span class="feedback-label">功能/bug反馈：</span>
+        <span class="feedback-label"><span class="hide-mobile">功能/bug</span>反馈：</span>
         <a
           class="github-link"
           href="https://github.com/dyingmiku/img-cloak"
@@ -67,7 +67,7 @@
           <svg class="github-icon" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" fill="currentColor">
             <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8Z" />
           </svg>
-          <span>GitHub 开源仓库</span>
+          <span>GitHub<span class="hide-mobile"> 开源仓库</span></span>
         </a>
         <button
           id="copyQqBtn"
@@ -127,7 +127,7 @@
         </div>
 
         <div class="workspace-grid">
-          <!-- 左列：表图 + 里图（贴图模式下为 贴纸图 A + 原图 B） -->
+          <!-- 左列：表图 + 里图（贴图模式下为 贴图 + 里图） -->
           <div class="workspace-col cloak-inputs-col">
             <div class="box-block">
               <div class="section-header">
@@ -220,11 +220,11 @@
                 </button>
               </div>
 
-              <!-- 预设贴图横向滚动库（位于实时编辑画布正上方，与左侧贴纸图 A 齐平；支持拖拽投放与单击添加） -->
+              <!-- 预设贴图横向滚动库（桌面端位于画布正上方，手机端位于贴图/里图双框正上方） -->
               <div id="stickerPresetSection" class="sticker-preset-bar is-hidden">
                 <div class="sticker-preset-head">
                   <span class="sticker-preset-label">预设贴图库</span>
-                  <span class="sticker-preset-tip">拖动贴纸到下方画布精准投放，或单击添加</span>
+                  <span class="sticker-preset-tip">拖动贴图到下方画布精准投放，或单击添加</span>
                   <span id="stickerPresetCount" class="sticker-preset-count">0 张</span>
                 </div>
                 <div id="stickerPresetTrack" class="sticker-preset-track" role="listbox" aria-label="预设贴图库"></div>
@@ -247,7 +247,7 @@
               </div>
               <div class="sticker-canvas-wrap">
                 <canvas id="stickerEditorCanvas" class="sticker-canvas" tabindex="0" aria-label="贴图伪装实时编辑画布"></canvas>
-                <div id="stickerCanvasEmpty" class="sticker-canvas-empty">请先在左侧导入原图 B，再从上方贴图库点击或拖入贴纸</div>
+                <div id="stickerCanvasEmpty" class="sticker-canvas-empty">请先导入里图，再从上方贴图库点击或拖入贴图</div>
               </div>
               <div class="sticker-toolbar">
                 <div class="sticker-toolbar-left">
@@ -608,14 +608,14 @@
     </footer>
   </div>
 
-  <!-- 全部使用本地传统 defer 脚本（禁止 type="module"，确保 file:// 双击零报错；附加 ?v=2.3.1 防缓存） -->
-  <script defer src="libs/pako.min.js?v=2.3.1" data-worker-bundle="pako"></script>
-  <script defer src="libs/jszip.min.js?v=2.3.1"></script>
-  <script defer src="js/png-codec.js?v=2.3.1" data-worker-bundle="png-codec"></script>
-  <script defer src="js/hidden-protector.js?v=2.3.1" data-worker-bundle="hidden-protector"></script>
-  <script defer src="js/apng-engine.js?v=2.3.1" data-worker-bundle="apng-engine"></script>
-  <script defer src="js/stickers-manifest.js?v=2.3.1"></script>
-  <script defer src="js/sticker-editor.js?v=2.3.1"></script>
-  <script defer src="js/app.js?v=2.3.1"></script>
+  <!-- 全部使用本地传统 defer 脚本（禁止 type="module"，确保 file:// 双击零报错；附加 ?v=2.4 防缓存） -->
+  <script defer src="libs/pako.min.js?v=2.4" data-worker-bundle="pako"></script>
+  <script defer src="libs/jszip.min.js?v=2.4"></script>
+  <script defer src="js/png-codec.js?v=2.4" data-worker-bundle="png-codec"></script>
+  <script defer src="js/hidden-protector.js?v=2.4" data-worker-bundle="hidden-protector"></script>
+  <script defer src="js/apng-engine.js?v=2.4" data-worker-bundle="apng-engine"></script>
+  <script defer src="js/stickers-manifest.js?v=2.4"></script>
+  <script defer src="js/sticker-editor.js?v=2.4"></script>
+  <script defer src="js/app.js?v=2.4"></script>
 </body>
 </html>
