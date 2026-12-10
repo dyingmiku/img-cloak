@@ -1,5 +1,5 @@
 /* ============================================================================
- * APNG 伪装与去伪装工具 v2.5.3 - 前端交互与工作流控制器
+ * APNG 伪装与去伪装工具 v2.5.4 - 前端交互与工作流控制器
  * 特点：
  *   - 传统 IIFE 封装（无 ES module，file:// 双击零报错）
  *   - Blob Web Worker（单文件版与 https 版自动启用）+ 失败平滑降级为主线程异步分片
@@ -1727,6 +1727,10 @@
       clearBatchExportDirBtn.disabled = true;
       batchExportDirDisplay.placeholder =
         "当前环境不支持直接写入目录，批量将自动打包 .zip 下载";
+      const batchExportDirRow = batchExportDirDisplay.closest(".control-row");
+      if (batchExportDirRow) {
+        batchExportDirRow.classList.add("is-hidden");
+      }
     }
 
     const COVER_HINT_POS_LABELS = {
@@ -1789,7 +1793,7 @@
       const parts = [];
       const noiseVal = noiseLevelSelect.value;
       if (noiseVal && noiseVal !== "off") {
-        parts.push("噪点：" + (NOISE_LABEL_MAP[noiseVal] || noiseVal));
+        parts.push((NOISE_LABEL_MAP[noiseVal] || noiseVal) + "噪点");
       }
       if (!isSticker && phashPerturbCheck.checked) {
         parts.push("pHash");
@@ -3078,6 +3082,13 @@
       clearUncloakSaveDirBtn.disabled = true;
       uncloakSaveDirDisplay.placeholder =
         "当前环境不支持直接写入目录；批量提取将自动打包 .zip 下载";
+      const uncloakSaveDirRow = uncloakSaveDirDisplay.closest(".control-row");
+      if (uncloakSaveDirRow) {
+        uncloakSaveDirRow.classList.add("is-hidden");
+      }
+      if (autoSaveLabel) {
+        autoSaveLabel.classList.add("is-hidden");
+      }
     }
     syncAutoSaveCheckboxState();
 

@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>凯酱 APNG图片伪装工具 v2.5.3</title>
-  <link rel="icon" type="image/png" href="logo.png?v=2.5.3" />
-  <link rel="apple-touch-icon" href="logo.png?v=2.5.3" />
-  <link rel="stylesheet" href="style.css?v=2.5.3" />
+  <title>凯酱 APNG图片伪装工具 v2.5.4</title>
+  <link rel="icon" type="image/png" href="logo.png?v=2.5.4" />
+  <link rel="apple-touch-icon" href="logo.png?v=2.5.4" />
+  <link rel="stylesheet" href="style.css?v=2.5.4" />
   <script>
     (function (w) {
       "use strict";
@@ -50,10 +50,10 @@
     <header class="top-bar">
       <h1 class="app-title">
         <span class="brand-emblem">
-          <img class="brand-logo" src="logo.png?v=2.5.3" alt="IMG-Cloak Logo" width="28" height="28" />
+          <img class="brand-logo" src="logo.png?v=2.5.4" alt="IMG-Cloak Logo" width="28" height="28" />
         </span>
         <span class="app-title-text">凯酱 APNG图片伪装工具</span>
-        <span class="version-pill">v2.5.3<span class="hide-mobile"> 纯前端离线版</span></span>
+        <span class="version-pill">v2.5.4<span class="hide-mobile"> 纯前端离线版</span></span>
       </h1>
       <div class="top-bar-right">
         <span class="feedback-label"><span class="hide-mobile">功能/bug</span>反馈：</span>
@@ -296,7 +296,7 @@
               <div class="section-header section-header-preview">
                 <div class="section-title-group section-title-wrap">
                   <span class="section-label">伪装图预览</span>
-                  <span class="section-inline-note">（预览仅展示表图，请点击下方“下载图片”保存）</span>
+                  <span class="section-inline-note"><span class="hide-mobile">（预览仅展示表图，请点击下方“下载图片”保存）</span><span class="show-mobile-inline">（请点下方“下载图片”保存）</span></span>
                 </div>
                 <div id="cloakPreviewToggle" class="preview-frame-toggle is-disabled" role="group" aria-label="切换预览表图或里图">
                   <button id="previewCoverFrameBtn" type="button" class="preview-frame-btn is-active" data-frame="cover" disabled>表图</button>
@@ -338,7 +338,7 @@
         <div class="control-card cloak-control-card" data-tour="controls">
           <div class="cloak-settings-block">
             <!-- 直出默认参数提示条 -->
-            <div class="default-hint-bar">✨ 默认即为推荐配置，可直接去生成</div>
+            <div class="default-hint-bar"><span class="hide-mobile">✨ 默认即为推荐配置，可直接去生成</span><span class="show-mobile-inline">✨ 高级参数（默认即为推荐配置）</span></div>
 
           <!-- 1. 尺寸对齐 -->
           <div id="resizeModeRow" class="control-row">
@@ -403,7 +403,7 @@
                 </span>
               </div>
               <div class="sub-card-actions">
-                <span id="protectionSummary" class="summary-badge">噪点：轻度 · pHash · 随机哈希</span>
+                <span id="protectionSummary" class="summary-badge">轻度噪点 · pHash · 随机哈希</span>
                 <button id="protectionToggleBtn" type="button" class="btn-toggle" aria-expanded="false" aria-controls="protectionBody">展开 ▸</button>
               </div>
             </div>
@@ -509,7 +509,7 @@
           </div>
 
           <!-- 右列：解析表图 + 解析里图 -->
-          <div class="workspace-col">
+          <div class="workspace-col uncloak-outputs-col">
             <div class="box-block">
               <div class="section-header">
                 <span class="section-label">解析表图</span>
@@ -618,15 +618,15 @@
     </footer>
   </div>
 
-  <!-- 全部使用本地传统 defer 脚本（禁止 type="module"，确保 file:// 双击零报错；附加 ?v=2.5.3 防缓存） -->
-  <script defer src="libs/pako.min.js?v=2.5.3" data-worker-bundle="pako"></script>
-  <script defer src="libs/jszip.min.js?v=2.5.3"></script>
-  <script defer src="js/png-codec.js?v=2.5.3" data-worker-bundle="png-codec"></script>
-  <script defer src="js/hidden-protector.js?v=2.5.3" data-worker-bundle="hidden-protector"></script>
-  <script defer src="js/apng-engine.js?v=2.5.3" data-worker-bundle="apng-engine"></script>
-  <script defer src="js/stickers-manifest.js?v=2.5.3"></script>
-  <script defer src="js/sticker-editor.js?v=2.5.3"></script>
-  <script defer src="js/tour.js?v=2.5.3"></script>
-  <script defer src="js/app.js?v=2.5.3"></script>
+  <!-- 全部使用本地传统 defer 脚本（禁止 type="module"，确保 file:// 双击零报错；附加 ?v=2.5.4 防缓存） -->
+  <script defer src="libs/pako.min.js?v=2.5.4" data-worker-bundle="pako"></script>
+  <script defer src="libs/jszip.min.js?v=2.5.4"></script>
+  <script defer src="js/png-codec.js?v=2.5.4" data-worker-bundle="png-codec"></script>
+  <script defer src="js/hidden-protector.js?v=2.5.4" data-worker-bundle="hidden-protector"></script>
+  <script defer src="js/apng-engine.js?v=2.5.4" data-worker-bundle="apng-engine"></script>
+  <script defer src="js/stickers-manifest.js?v=2.5.4"></script>
+  <script defer src="js/sticker-editor.js?v=2.5.4"></script>
+  <script defer src="js/tour.js?v=2.5.4"></script>
+  <script defer src="js/app.js?v=2.5.4"></script>
 </body>
 </html>

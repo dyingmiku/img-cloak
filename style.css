@@ -1,5 +1,5 @@
 /* ============================================================================
- * 凯酱 APNG伪装与去伪装工具 v2.5.3 - 轻二次元 / 清新樱花粉双色主题样式表
+ * 凯酱 APNG伪装与去伪装工具 v2.5.4 - 轻二次元 / 清新樱花粉双色主题样式表
  *   - 左侧伪装模块：樱花粉 / 莓果粉主调 (#F472B6 -> #EC4899)
  *   - 右侧去伪装模块：清新青绿 / 天蓝主调 (#34D399 / #0EA5E9)
  *   - 自定义站点 Logo + 高对比度图片框层级，100% 纯离线零外部依赖
@@ -369,6 +369,10 @@ body {
 
 .is-hidden {
   display: none !important;
+}
+
+.show-mobile-inline {
+  display: none;
 }
 
 /* ==========================================================================
@@ -2087,6 +2091,10 @@ button:disabled {
   display: none !important;
 }
 
+.show-mobile-inline {
+  display: none;
+}
+
 .stat-num {
   color: var(--sakura-600);
   font-weight: 700;
@@ -2139,12 +2147,16 @@ button:disabled {
     display: none !important;
   }
 
+  .show-mobile-inline {
+    display: inline;
+  }
+
   .app-shell {
     padding: 8px 8px 12px;
     gap: 10px;
   }
 
-  /* 手机端顶栏双行紧凑化：第1行 Logo+标题+v2.5.3 同行不折行；第2行 反馈+GitHub+QQ 同行不折行 */
+  /* 手机端顶栏双行紧凑化：第1行 Logo+标题+v2.5.4 同行不折行；第2行 反馈+GitHub+QQ 同行不折行 */
   .top-bar {
     flex-direction: column;
     align-items: stretch;
@@ -2364,7 +2376,7 @@ button:disabled {
 
   .panel-cloak .cloak-inputs-col .placeholder-stack {
     gap: 3px;
-    padding: 4px;
+    padding: 4px 4px 18px;
   }
 
   .panel-cloak .cloak-inputs-col .placeholder-icon svg {
@@ -2382,9 +2394,14 @@ button:disabled {
     line-height: 1.25;
   }
 
+  /* 里图底部提示贴边定位至 .image-stage 底部，使左右两框图标与主标题保持完全水平对齐 */
   .panel-cloak .cloak-inputs-col .mobile-placeholder-note {
-    font-size: 10px;
-    line-height: 1.25;
+    position: absolute;
+    left: 4px;
+    right: 4px;
+    bottom: 3px;
+    font-size: 9.5px;
+    line-height: 1.2;
     padding: 0;
   }
 
@@ -2423,6 +2440,56 @@ button:disabled {
     padding: 11px 12px;
   }
 
+  /* 手机端去伪装模块「解析表图 / 解析里图」左右 50/50 并排，缩短总长度并方便同屏对比 */
+  .panel-uncloak .uncloak-outputs-col {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 8px;
+    align-items: stretch;
+  }
+
+  .panel-uncloak .uncloak-outputs-col .box-block {
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .panel-uncloak .uncloak-outputs-col .section-header {
+    min-height: 24px;
+  }
+
+  .panel-uncloak .uncloak-outputs-col .image-box {
+    min-height: 0;
+    padding: 7px 6px 6px;
+    gap: 5px;
+  }
+
+  .panel-uncloak .uncloak-outputs-col .image-stage {
+    flex: none;
+    height: 150px;
+    min-height: 150px;
+  }
+
+  .panel-uncloak .uncloak-outputs-col .placeholder-stack {
+    gap: 3px;
+    padding: 4px;
+  }
+
+  .panel-uncloak .uncloak-outputs-col .placeholder-icon svg {
+    width: 22px;
+    height: 22px;
+  }
+
+  .panel-uncloak .uncloak-outputs-col .placeholder-title {
+    font-size: 16px;
+    padding: 1px 6px;
+  }
+
+  .panel-uncloak .uncloak-outputs-col .btn-download {
+    min-height: 28px;
+    padding: 4px 10px;
+    font-size: 11.5px;
+  }
+
   .image-stage {
     flex: none;
     height: 210px;
@@ -2446,7 +2513,7 @@ button:disabled {
   }
 
   .summary-badge {
-    max-width: 165px;
+    max-width: none;
   }
 
   .placeholder-title {
