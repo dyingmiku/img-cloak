@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>凯酱 APNG图片伪装工具 v2.5.7</title>
-  <link rel="icon" type="image/png" href="logo.png?v=2.5.7" />
-  <link rel="apple-touch-icon" href="logo.png?v=2.5.7" />
-  <link rel="stylesheet" href="style.css?v=2.5.7" />
+  <title>凯酱 APNG图片伪装工具 v2.6.1</title>
+  <link rel="icon" type="image/png" href="logo.png?v=2.6.1" />
+  <link rel="apple-touch-icon" href="logo.png?v=2.6.1" />
+  <link rel="stylesheet" href="style.css?v=2.6.1" />
   <script>
     (function (w) {
       "use strict";
@@ -50,12 +50,24 @@
     <header class="top-bar">
       <h1 class="app-title">
         <span class="brand-emblem">
-          <img class="brand-logo" src="logo.png?v=2.5.7" alt="IMG-Cloak Logo" width="28" height="28" />
+          <img class="brand-logo" src="logo.png?v=2.6.1" alt="IMG-Cloak Logo" width="28" height="28" />
         </span>
         <span class="app-title-text">凯酱 APNG图片伪装工具</span>
-        <span class="version-pill">v2.5.7<span class="hide-mobile"> 纯前端离线版</span></span>
+        <span class="version-pill">v2.6.1</span>
       </h1>
       <div class="top-bar-right">
+        <button
+          id="openChangelogBtn"
+          type="button"
+          class="changelog-btn"
+          title="查看近期更新与待更新功能"
+        >
+          <svg class="btn-icon" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M8 2.2l1.15 2.75L12 6.1 9.15 7.25 8 10l-1.15-2.75L4 6.1l2.85-1.15L8 2.2z" />
+            <path d="M12.3 10.6l.55 1.3 1.3.55-1.3.55-.55 1.3-.55-1.3-1.3-.55 1.3-.55.55-1.3z" />
+          </svg>
+          <span>更新日志</span>
+        </button>
         <span class="feedback-label"><span class="hide-mobile">功能/bug</span>反馈：</span>
         <a
           class="github-link"
@@ -138,19 +150,19 @@
         </div>
 
         <div class="workspace-grid">
-          <!-- 左列：表图 + 里图（贴图模式下为 贴图 + 里图） -->
+          <!-- 左列：表层 + 里层（贴图模式下为 贴图 + 里层） -->
           <div class="workspace-col cloak-inputs-col" data-tour="inputs">
             <div class="box-block">
               <div class="section-header">
                 <div class="section-title-group">
-                  <span id="coverSectionLabel" class="section-label">表图</span>
+                  <span id="coverSectionLabel" class="section-label">表层</span>
                   <span class="help-tip">
-                    <button type="button" class="help-badge" aria-label="表图使用提示">?</button>
-                    <span id="coverHelpPopover" class="help-popover" role="tooltip">请定期更换表图，长期使用同一表图伪装 r18 图会导致使用该表图就发不出</span>
+                    <button type="button" class="help-badge" aria-label="表层使用提示">?</button>
+                    <span id="coverHelpPopover" class="help-popover" role="tooltip">请定期更换表层，长期使用同一表层伪装 r18 图会导致使用该表层就发不出</span>
                   </span>
                 </div>
               </div>
-              <div id="coverInputBox" class="image-box input-box" tabindex="0" role="button" aria-label="导入或拖入表图">
+              <div id="coverInputBox" class="image-box input-box" tabindex="0" role="button" aria-label="导入或拖入表层">
                 <div class="image-stage">
                   <div class="placeholder-stack">
                     <span class="placeholder-icon" aria-hidden="true">
@@ -160,10 +172,10 @@
                         <path d="M21 15l-4.5-4.5L9 18" />
                       </svg>
                     </span>
-                    <div id="coverPlaceholderTitle" class="placeholder-title">表图</div>
+                    <div id="coverPlaceholderTitle" class="placeholder-title">表层</div>
                     <div class="image-placeholder">导入拖入 图片</div>
                   </div>
-                  <img class="image-preview" alt="表图预览" />
+                  <img class="image-preview" alt="表层预览" />
                 </div>
                 <div class="image-footer">
                   <span class="image-caption"></span>
@@ -175,20 +187,20 @@
             <div class="box-block">
               <div class="section-header">
                 <div class="section-title-group">
-                  <span id="hiddenSectionLabel" class="section-label">里图</span>
+                  <span id="hiddenSectionLabel" class="section-label">里层</span>
                   <span class="help-tip">
-                    <button type="button" class="help-badge" aria-label="里图批量导入提示">?</button>
-                    <span id="hiddenHelpPopover" class="help-popover" role="tooltip">支持多选图片或直接拖入文件夹批量处理</span>
+                    <button type="button" class="help-badge" aria-label="里层批量导入提示">?</button>
+                    <span id="hiddenHelpPopover" class="help-popover" role="tooltip">支持多选图片、文件夹批量，或直接导入 GIF/APNG 动图与常见视频</span>
                   </span>
                 </div>
-                <button id="importHiddenFolderBtn" type="button" class="btn-mini" title="批量导入包含多张里图的文件夹">
+                <button id="importHiddenFolderBtn" type="button" class="btn-mini" title="批量导入包含多张里层的文件夹">
                   <svg class="btn-icon" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <path d="M2 4.5A1.5 1.5 0 0 1 3.5 3H6l1.5 1.5h5A1.5 1.5 0 0 1 14 6v5.5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5v-7Z" />
                   </svg>
                   <span>导入文件夹</span>
                 </button>
               </div>
-              <div id="hiddenInputBox" class="image-box input-box" tabindex="0" role="button" aria-label="导入或拖入里图">
+              <div id="hiddenInputBox" class="image-box input-box" tabindex="0" role="button" aria-label="导入或拖入里层">
                 <div class="image-stage">
                   <div class="placeholder-stack">
                     <span class="placeholder-icon" aria-hidden="true">
@@ -198,17 +210,17 @@
                         <path d="M4 15.5V17a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3v-1.5" />
                       </svg>
                     </span>
-                    <div id="hiddenPlaceholderTitle" class="placeholder-title">里图</div>
-                    <div class="image-placeholder">支持多选、文件夹导入</div>
+                    <div id="hiddenPlaceholderTitle" class="placeholder-title">里层</div>
+                    <div class="image-placeholder">支持多选、动图/视频导入</div>
                     <div id="hiddenMobileNote" class="mobile-placeholder-note">（多选请用浏览器打开，QQ内不支持）</div>
                   </div>
-                  <img class="image-preview" alt="里图预览" />
+                  <img class="image-preview" alt="里层预览" />
                 </div>
                 <div class="image-footer">
                   <span class="image-caption"></span>
                 </div>
               </div>
-              <input id="hiddenFileInput" class="visually-hidden" type="file" accept="image/*" multiple />
+              <input id="hiddenFileInput" class="visually-hidden" type="file" accept="image/*,video/*,.mp4,.mov,.webm,.m4v,.mkv,.avi,.ogv" multiple />
               <input id="hiddenFolderInput" class="visually-hidden" type="file" webkitdirectory directory multiple />
             </div>
           </div>
@@ -231,7 +243,7 @@
                 </button>
               </div>
 
-              <!-- 预设贴图横向滚动库（桌面端位于画布正上方，手机端位于贴图/里图双框正上方） -->
+              <!-- 预设贴图横向滚动库（桌面端位于画布正上方，手机端位于贴图/里层双框正上方） -->
               <div id="stickerPresetSection" class="sticker-preset-bar is-hidden">
                 <div class="sticker-preset-head">
                   <span class="sticker-preset-label">预设贴图库</span>
@@ -268,7 +280,7 @@
                       </svg>
                     </span>
                     <div class="placeholder-title">实时编辑画布</div>
-                    <div class="image-placeholder">请先导入里图，再从上方贴图库点击或拖入贴图</div>
+                    <div class="image-placeholder">请先导入里层，再从上方贴图库点击或拖入贴图</div>
                   </div>
                 </div>
               </div>
@@ -309,11 +321,20 @@
               <div class="section-header section-header-preview">
                 <div class="section-title-group section-title-wrap">
                   <span class="section-label">伪装图预览</span>
-                  <span class="section-inline-note"><span class="hide-mobile">（预览仅展示表图，请点击下方“下载图片”保存）</span><span class="show-mobile-inline">（请点下方“下载图片”保存）</span></span>
+                  <span class="section-inline-note"><span class="hide-mobile">（预览仅展示表层，请点击下方“下载图片”保存）</span><span class="show-mobile-inline">（请点下方“下载图片”保存）</span></span>
                 </div>
-                <div id="cloakPreviewToggle" class="preview-frame-toggle is-disabled" role="group" aria-label="切换预览表图或里图">
-                  <button id="previewCoverFrameBtn" type="button" class="preview-frame-btn is-active" data-frame="cover" disabled>表图</button>
-                  <button id="previewHiddenFrameBtn" type="button" class="preview-frame-btn" data-frame="hidden" disabled>里图</button>
+                <div class="preview-header-actions">
+                  <button id="replayCloakBtn" type="button" class="btn-replay-flash is-hidden" title="重新播放一次限时闪照效果">
+                    <svg class="btn-icon" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M3 8a5 5 0 1 0 1.4-3.5L3 6" />
+                      <path d="M3 2.8V6h3.2" />
+                    </svg>
+                    <span>重播</span>
+                  </button>
+                  <div id="cloakPreviewToggle" class="preview-frame-toggle is-disabled" role="group" aria-label="切换预览表层或里层">
+                    <button id="previewCoverFrameBtn" type="button" class="preview-frame-btn is-active" data-frame="cover" disabled>表层</button>
+                    <button id="previewHiddenFrameBtn" type="button" class="preview-frame-btn" data-frame="hidden" disabled>里层</button>
+                  </div>
                 </div>
               </div>
               <div id="cloakResultBox" class="image-box output-box">
@@ -350,14 +371,14 @@
         <!-- 左侧控制区 -->
         <div class="control-card cloak-control-card" data-tour="controls">
           <div class="cloak-settings-block">
-            <!-- 直出默认参数提示条 -->
-            <div class="default-hint-bar"><span class="hide-mobile">✨ 默认即为推荐配置，可直接去生成</span><span class="show-mobile-inline">✨ 高级参数（默认即为推荐配置）</span></div>
+            <!-- 高级设置标题条 -->
+            <div class="default-hint-bar">高级设置</div>
 
           <!-- 1. 尺寸对齐 -->
           <div id="resizeModeRow" class="control-row">
             <label class="control-label" for="resizeModeSelect">尺寸对齐：</label>
             <select id="resizeModeSelect" class="select-input">
-              <option value="auto" selected>自动（根据表图边缘匹配底色）</option>
+              <option value="auto" selected>自动（根据表层边缘匹配底色）</option>
               <option value="transparent_center">留透明底居中</option>
               <option value="white_center">留白底居中</option>
               <option value="black_center">留黑底居中</option>
@@ -365,18 +386,18 @@
             </select>
           </div>
 
-          <!-- 2. 表图文字提示（胶囊滑动总开关 + 状态摘要 + 独立展开/收起按钮） -->
+          <!-- 2. 表层文字提示（胶囊滑动总开关 + 状态摘要 + 独立展开/收起按钮） -->
           <div class="sub-card" id="coverHintCard">
             <div class="sub-card-header">
               <div class="sub-card-title-group">
                 <label class="toggle-switch">
                   <input id="coverHintCheck" type="checkbox" checked />
                   <span class="toggle-track" aria-hidden="true"></span>
-                  <span class="toggle-label-text">表图文字提示</span>
+                  <span class="toggle-label-text">表层文字提示</span>
                 </label>
                 <span class="help-tip">
-                  <button type="button" class="help-badge" aria-label="表图文字提示说明">?</button>
-                  <span class="help-popover" role="tooltip">仅在表图叠加白色圆角胶囊提示文字，不影响里图与去伪装还原；取消勾选则不添加表图文字提示</span>
+                  <button type="button" class="help-badge" aria-label="表层文字提示说明">?</button>
+                  <span class="help-popover" role="tooltip">仅在表层叠加白色圆角胶囊提示文字，不影响里层与去伪装还原；取消勾选则不添加表层文字提示</span>
                 </span>
               </div>
               <div class="sub-card-actions">
@@ -403,18 +424,18 @@
             </div>
           </div>
 
-          <!-- 3. 里图防检测保护（胶囊滑动总开关 + 状态摘要 + 独立展开/收起按钮） -->
+          <!-- 3. 里层防检测保护（胶囊滑动总开关 + 状态摘要 + 独立展开/收起按钮） -->
           <div class="sub-card" id="protectionCard">
             <div class="sub-card-header">
               <div class="sub-card-title-group">
                 <label class="toggle-switch">
                   <input id="protectionMasterCheck" type="checkbox" checked />
                   <span class="toggle-track" aria-hidden="true"></span>
-                  <span class="toggle-label-text">里图防检测保护</span>
+                  <span class="toggle-label-text">里层防检测保护</span>
                 </label>
                 <span class="help-tip">
                   <button type="button" class="help-badge" aria-label="防检测保护说明">?</button>
-                  <span id="protectionHelpPopover" class="help-popover" role="tooltip">仅作用于里图与输出哈希（AI 对抗噪点、pHash 扰动、随机哈希扰动），不影响表图清晰度与体积；取消勾选则跳过全部保护</span>
+                  <span id="protectionHelpPopover" class="help-popover" role="tooltip">仅作用于里层与输出哈希（AI 对抗噪点、pHash 扰动、随机哈希扰动），不影响表层清晰度与体积；取消勾选则跳过全部保护</span>
                 </span>
               </div>
               <div class="sub-card-actions">
@@ -422,10 +443,11 @@
                 <button id="protectionToggleBtn" type="button" class="btn-toggle" aria-expanded="false" aria-controls="protectionBody">展开 ▸</button>
               </div>
             </div>
+            <div id="protectionMutexNote" class="flash-mutex-note protection-mutex-note is-hidden">动态里层无需开启，避免体积暴涨</div>
             <div id="protectionBody" class="sub-card-body is-collapsed">
               <div class="control-row">
                 <label class="control-label" for="noiseLevelSelect">AI 对抗噪点：</label>
-                <select id="noiseLevelSelect" class="select-input" title="仅作用于里图：YCbCr 色度空间微扰，保护 Alpha，不影响表图清晰度与体积">
+                <select id="noiseLevelSelect" class="select-input" title="仅作用于里层：YCbCr 色度空间微扰，保护 Alpha，不影响表层清晰度与体积">
                   <option value="off">关闭</option>
                   <option value="light" selected>轻度</option>
                   <option value="medium">中度</option>
@@ -433,11 +455,11 @@
                 </select>
               </div>
               <div class="control-row">
-                <label id="phashCheckLabel" class="checkbox-label" title="仅作用于里图：0.5%~1.2% 微幅裁切还原 + ±1%~2% 伽马/对比度微调">
+                <label id="phashCheckLabel" class="checkbox-label" title="仅作用于里层：0.5%~1.2% 微幅裁切还原 + ±1%~2% 伽马/对比度微调">
                   <input id="phashPerturbCheck" type="checkbox" checked />
                   <span>抗相似图查重 (pHash)</span>
                 </label>
-                <label class="checkbox-label" title="作用于里图与输出文件：微调 48~96 个不透明像素 RGB (±1)，确保哈希唯一">
+                <label class="checkbox-label" title="作用于里层与输出文件：微调 48~96 个不透明像素 RGB (±1)，确保哈希唯一">
                   <input id="hashPerturbCheck" type="checkbox" checked />
                   <span>随机哈希扰动</span>
                 </label>
@@ -445,7 +467,104 @@
             </div>
           </div>
 
-            <!-- 4. 导出目录 -->
+            <!-- 3.5 动态里层压缩与抽帧参数条（仅导入 GIF / APNG / 视频时按需显示） -->
+            <div class="sub-card anim-params-card is-hidden" id="animParamsCard">
+              <div class="sub-card-header">
+                <div class="sub-card-title-group">
+                  <span id="animParamsTitle" class="anim-params-title">动态里层参数</span>
+                  <span id="animParamsMeta" class="summary-badge"></span>
+                </div>
+              </div>
+              <div class="sub-card-body anim-params-body">
+                <div class="control-row">
+                  <label class="control-label" for="animMaxEdgeSelect">最大边长：</label>
+                  <select id="animMaxEdgeSelect" class="select-input">
+                    <option value="240">240px</option>
+                    <option value="320">320px</option>
+                    <option value="480">480px</option>
+                    <option value="720" selected>720px</option>
+                    <option value="1080">1080px</option>
+                    <option value="0">保持原尺寸</option>
+                  </select>
+                  <label class="control-label" for="animMaxFpsSelect">最大帧率：</label>
+                  <select id="animMaxFpsSelect" class="select-input">
+                    <option value="8">8 fps</option>
+                    <option value="10">10 fps</option>
+                    <option value="12" selected>12 fps</option>
+                    <option value="15">15 fps</option>
+                    <option value="0">不抽帧</option>
+                  </select>
+                </div>
+                <div id="videoTrimRow" class="control-row is-hidden">
+                  <span class="control-inline-pair">
+                    <label class="control-label" for="videoStartSecInput">起始(秒)：</label>
+                    <input id="videoStartSecInput" type="number" class="number-input" min="0" max="3600" step="0.5" value="0" />
+                  </span>
+                  <span class="control-inline-pair">
+                    <label class="control-label" for="videoDurationSecInput">截取时长(秒)：</label>
+                    <input id="videoDurationSecInput" type="number" class="number-input" min="0.5" max="3600" step="0.5" value="3" title="支持长视频截取，超出视频结尾自动截断" />
+                  </span>
+                  <span class="control-inline-pair">
+                    <label class="control-label" for="videoSpeedSelect">倍速：</label>
+                    <select id="videoSpeedSelect" class="select-input select-input-compact">
+                      <option value="0.5">0.5x</option>
+                      <option value="1" selected>1x</option>
+                      <option value="1.5">1.5x</option>
+                      <option value="2">2x</option>
+                      <option value="3">3x</option>
+                    </select>
+                  </span>
+                  <span id="videoTotalDurationNote" class="section-inline-note"></span>
+                </div>
+                <div id="videoDurationWarn" class="flash-mutex-note is-hidden"></div>
+                <div class="control-row anim-quantize-row">
+                  <label class="checkbox-label" title="将表层与动态各帧转为共享 256 色 PNG8 调色板，显著减小文件体积；关闭则保持真彩无损输出">
+                    <input id="animQuantize256Check" type="checkbox" />
+                    <span>极限压缩（256色）</span>
+                  </label>
+                  <span class="section-inline-note">关闭保持真彩无损，开启大幅减小体积</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- 4. 限时闪照（2 帧极简结构：默认关闭，支持整图与贴图模式，与动态里层自动互斥） -->
+            <div class="sub-card" id="flashPhotoCard">
+              <div class="sub-card-header">
+                <div class="sub-card-title-group">
+                  <label class="toggle-switch">
+                    <input id="flashPhotoCheck" type="checkbox" />
+                    <span class="toggle-track" aria-hidden="true"></span>
+                    <span class="toggle-label-text">限时闪照</span>
+                  </label>
+                  <span class="help-tip">
+                    <button type="button" class="help-badge" aria-label="限时闪照说明">?</button>
+                    <span class="help-popover" role="tooltip">点开原图后里层仅闪现设定毫秒数，随后自动切回表层（仅播 1 遍）；动图/视频里层不支持此项</span>
+                  </span>
+                </div>
+                <div class="sub-card-actions">
+                  <span id="flashPhotoSummary" class="summary-badge is-off">已关闭</span>
+                  <button id="flashPhotoToggleBtn" type="button" class="btn-toggle" aria-expanded="false" aria-controls="flashPhotoBody">展开 ▸</button>
+                </div>
+              </div>
+              <div id="flashPhotoBody" class="sub-card-body is-collapsed">
+                <div class="control-row">
+                  <span class="control-inline-pair">
+                    <label class="control-label" for="flashDurationInput">里层显示时长：</label>
+                    <input id="flashDurationInput" type="number" class="number-input" min="100" max="10000" step="50" value="500" disabled />
+                    <span class="control-label">ms</span>
+                  </span>
+                  <div class="flash-preset-group" role="group" aria-label="快捷闪照时长">
+                    <button type="button" class="btn-flash-preset" data-flash-ms="300" disabled>300ms</button>
+                    <button type="button" class="btn-flash-preset is-active" data-flash-ms="500" disabled>500ms</button>
+                    <button type="button" class="btn-flash-preset" data-flash-ms="1000" disabled>1000ms</button>
+                    <button type="button" class="btn-flash-preset" data-flash-ms="2000" disabled>2000ms</button>
+                  </div>
+                </div>
+                <div id="flashMutexNote" class="flash-mutex-note is-hidden">动图/视频里层不支持限时闪照</div>
+              </div>
+            </div>
+
+            <!-- 5. 导出目录 -->
             <div class="control-row dir-picker-only">
               <label class="control-label" for="batchExportDirDisplay">导出目录：</label>
               <input id="batchExportDirDisplay" type="text" class="text-input" readonly placeholder="可选；设置后自动保存，未设则手动/ZIP下载" />
@@ -463,7 +582,7 @@
               <span>执行生成（预览）</span>
             </button>
 
-            <div id="cloakStatusBar" class="status-bar" data-level="info">就绪：请导入表图与里图（支持单图、多选或文件夹）。</div>
+            <div id="cloakStatusBar" class="status-bar" data-level="info">就绪：请导入表层与里层（支持单图、多选、动图或视频）。</div>
           </div>
         </div>
       </section>
@@ -486,10 +605,10 @@
                   <span class="section-label">伪装图</span>
                   <span class="help-tip">
                     <button type="button" class="help-badge" aria-label="伪装图解析提示">?</button>
-                    <span class="help-popover" role="tooltip">单图拖入即时解析，多选或拖入文件夹静默批量提取里图</span>
+                    <span class="help-popover" role="tooltip">单图拖入即时解析，多选或拖入文件夹静默批量提取里层</span>
                   </span>
                 </div>
-                <button id="importUncloakFolderBtn" type="button" class="btn-mini" title="选择包含多张伪装图的文件夹，静默批量提取里图">
+                <button id="importUncloakFolderBtn" type="button" class="btn-mini" title="选择包含多张伪装图的文件夹，静默批量提取里层">
                   <svg class="btn-icon" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <path d="M2 4.5A1.5 1.5 0 0 1 3.5 3H6l1.5 1.5h5A1.5 1.5 0 0 1 14 6v5.5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5v-7Z" />
                   </svg>
@@ -523,11 +642,11 @@
             </div>
           </div>
 
-          <!-- 右列：解析表图 + 解析里图 -->
+          <!-- 右列：解析表层 + 解析里层 -->
           <div class="workspace-col uncloak-outputs-col">
             <div class="box-block">
               <div class="section-header">
-                <span class="section-label">解析表图</span>
+                <span class="section-label">解析表层</span>
               </div>
               <div id="coverOutputBox" class="image-box output-box">
                 <div class="image-stage">
@@ -539,10 +658,10 @@
                         <path d="M21 15l-4.5-4.5L9 18" />
                       </svg>
                     </span>
-                    <div class="placeholder-title">解析表图</div>
+                    <div class="placeholder-title">解析表层</div>
                     <div class="image-placeholder"></div>
                   </div>
-                  <img class="image-preview" alt="解析表图预览" />
+                  <img class="image-preview" alt="解析表层预览" />
                 </div>
                 <div class="image-footer">
                   <span class="image-caption"></span>
@@ -560,7 +679,7 @@
 
             <div class="box-block">
               <div class="section-header">
-                <span class="section-label">解析里图</span>
+                <span class="section-label">解析里层</span>
               </div>
               <div id="hiddenOutputBox" class="image-box output-box">
                 <div class="image-stage">
@@ -571,10 +690,10 @@
                         <circle cx="12" cy="12" r="2.8" />
                       </svg>
                     </span>
-                    <div class="placeholder-title">解析里图</div>
+                    <div class="placeholder-title">解析里层</div>
                     <div class="image-placeholder"></div>
                   </div>
-                  <img class="image-preview" alt="解析里图预览" />
+                  <img class="image-preview" alt="解析里层预览" />
                 </div>
                 <div class="image-footer">
                   <span class="image-caption"></span>
@@ -607,9 +726,9 @@
               <option value="datetime" selected>精确日期时间命名 (YYYY.MM.DD_HHMMSS.png)</option>
               <option value="source_suffix">源文件加下划线和英文后缀 (原名_hidden.png)</option>
             </select>
-            <label id="autoSaveLabel" class="checkbox-label is-disabled dir-picker-only" title="需先在安全上下文中选择保存路径方可勾选；单图解析成功后自动无覆盖保存里图">
+            <label id="autoSaveLabel" class="checkbox-label is-disabled dir-picker-only" title="需先在安全上下文中选择保存路径方可勾选；单图解析成功后自动无覆盖保存里层">
               <input id="autoSaveHiddenCheck" type="checkbox" disabled />
-              <span>自动保存里图</span>
+              <span>自动保存里层</span>
             </label>
           </div>
 
@@ -633,15 +752,52 @@
     </footer>
   </div>
 
-  <!-- 全部使用本地传统 defer 脚本（禁止 type="module"，确保 file:// 双击零报错；附加 ?v=2.5.7 防缓存） -->
-  <script defer src="libs/pako.min.js?v=2.5.7" data-worker-bundle="pako"></script>
-  <script defer src="libs/jszip.min.js?v=2.5.7"></script>
-  <script defer src="js/png-codec.js?v=2.5.7" data-worker-bundle="png-codec"></script>
-  <script defer src="js/hidden-protector.js?v=2.5.7" data-worker-bundle="hidden-protector"></script>
-  <script defer src="js/apng-engine.js?v=2.5.7" data-worker-bundle="apng-engine"></script>
-  <script defer src="js/stickers-manifest.js?v=2.5.7"></script>
-  <script defer src="js/sticker-editor.js?v=2.5.7"></script>
-  <script defer src="js/tour.js?v=2.5.7"></script>
-  <script defer src="js/app.js?v=2.5.7"></script>
+  <!-- 更新日志轻量弹窗（最新 3 个版本 + 待更新功能，点击外部或按 Esc 关闭） -->
+  <div id="changelogModal" class="changelog-modal is-hidden" role="dialog" aria-modal="true" aria-labelledby="changelogModalTitle">
+    <div class="changelog-card">
+      <div class="changelog-header">
+        <div class="changelog-title-group">
+          <span class="changelog-dot" aria-hidden="true"></span>
+          <h3 id="changelogModalTitle" class="changelog-title">更新动态</h3>
+        </div>
+        <button id="closeChangelogBtn" type="button" class="changelog-close-btn" aria-label="关闭更新日志">×</button>
+      </div>
+      <div class="changelog-section">
+        <div class="changelog-section-title">近期更新</div>
+        <ul class="changelog-list">
+          <li>
+            <span class="changelog-ver">v2.6.1</span>
+            <span class="changelog-desc">界面统一为表层/里层，新增视频倍速、多档分辨率与 256 色极限压缩，新增更新日志。</span>
+          </li>
+          <li>
+            <span class="changelog-ver">v2.6</span>
+            <span class="changelog-desc">支持将视频/GIF 伪装成图片，新增自定义时长限时闪照。</span>
+          </li>
+          <li>
+            <span class="changelog-ver">v2.5.7</span>
+            <span class="changelog-desc">修复手机端贴图画布发糊问题，补充双模式示意图。</span>
+          </li>
+        </ul>
+      </div>
+      <div class="changelog-section changelog-todo-section">
+        <div class="changelog-section-title">待更新功能</div>
+        <div class="changelog-todo-list">
+          <span class="changelog-todo-pill">文件体积压制</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 全部使用本地传统 defer 脚本（禁止 type="module"，确保 file:// 双击零报错；附加 ?v=2.6.1 防缓存） -->
+  <script defer src="libs/pako.min.js?v=2.6.1" data-worker-bundle="pako"></script>
+  <script defer src="libs/jszip.min.js?v=2.6.1"></script>
+  <script defer src="js/png-codec.js?v=2.6.1" data-worker-bundle="png-codec"></script>
+  <script defer src="js/gif-decoder.js?v=2.6.1"></script>
+  <script defer src="js/hidden-protector.js?v=2.6.1" data-worker-bundle="hidden-protector"></script>
+  <script defer src="js/apng-engine.js?v=2.6.1" data-worker-bundle="apng-engine"></script>
+  <script defer src="js/stickers-manifest.js?v=2.6.1"></script>
+  <script defer src="js/sticker-editor.js?v=2.6.1"></script>
+  <script defer src="js/tour.js?v=2.6.1"></script>
+  <script defer src="js/app.js?v=2.6.1"></script>
 </body>
 </html>

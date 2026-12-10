@@ -1,10 +1,12 @@
 /* ============================================================================
- * APNG Cloak Tool v2.4 - Pure JS APNG Synthesis & Uncloak Engine
- * 100% binary-aligned with apng_cloak_v2.4.py:
- *   IHDR -> sRGB(0) -> gAMA(45455) -> pHYs(2664,2664,1) ->
- *   tEXt(Comment\0IDAT + 128KiB) -> acTL(off=131179, num_frames=2, num_plays=0) ->
- *   IDAT(Clean/Hinted Cover) -> fcTL(W×H,10/100,0,0)+fdAT(Protected Hidden) ->
- *   fcTL(1×1,10/100,0,1)+fdAT(1×1 Transparent) -> IEND
+ * APNG Cloak Tool v2.6.1 - Pure JS APNG Synthesis & Uncloak Engine
+ * 100% binary-aligned with apng_cloak_v2.6.1.py:
+ *   - 常规静态伪装：IHDR -> sRGB -> gAMA -> pHYs -> tEXt(128KiB) -> acTL(off=131179, num_frames=2, num_plays=0) ->
+ *     IDAT(Cover) -> fcTL+fdAT(Hidden) -> fcTL(1×1)+fdAT(1×1 Transparent) -> IEND
+ *   - 限时闪照（2 帧极简）：acTL(num_frames=2, num_plays=1) -> IDAT(Cover) ->
+ *     fcTL(ms/1000, dispose=1, blend=0)+fdAT(Hidden) -> fcTL(3600/1, dispose=0, blend=0)+fdAT(复用 Cover zlib) -> IEND
+ *   - 多帧动态里层：acTL(num_frames=N, num_plays=0) -> IDAT(Cover) ->
+ *     [fcTL(delayMs/1000, dispose=1, blend=0)+fdAT(Frame_i)]×N -> IEND（支持可选 256 色 PNG8 极限压缩）
  * ============================================================================ */
 (function (root) {
   "use strict";
@@ -273,7 +275,692 @@
     };
   }
 
-  // ---- APNG Uncloaker (supports v1.4/v1.3/v1.2/target.png, v1.1, and v1.0 2-frame) ----
+  const FLASH_DURATION_MIN_MS = 100;
+  const FLASH_DURATION_MAX_MS = 10000;
+  const DEFAULT_FLASH_DURATION_MS = 500;
+  const FLASH_HOLD_COVER_DELAY_NUM = 3600;
+  const FLASH_HOLD_COVER_DELAY_DEN = 1;
+  const FLASH_UNCLOAK_HOLD_THRESHOLD_SEC = 60.0;
+
+  function clampFlashDurationMs(val) {
+    const n = Math.round(Number(val));
+    if (!Number.isFinite(n)) return DEFAULT_FLASH_DURATION_MS;
+    return Math.max(FLASH_DURATION_MIN_MS, Math.min(FLASH_DURATION_MAX_MS, n));
+  }
+
+  function clampFrameDelayMs(val) {
+    const n = Math.round(Number(val));
+    if (!Number.isFinite(n) || n < 10) return 100;
+    return Math.min(65535, n);
+  }
+
+  function getFctlDelaySeconds(ctrl) {
+    if (!ctrl) return 0;
+    const den = ctrl.delayDen > 0 ? ctrl.delayDen : 100;
+    return (ctrl.delayNum || 0) / den;
+  }
+
+  function getFctlDelayMs(ctrl) {
+    if (!ctrl) return 100;
+    const sec = getFctlDelaySeconds(ctrl);
+    const ms = Math.round(sec * 1000);
+    return ms < 10 ? 100 : Math.min(65535, ms);
+  }
+
+  /**
+   * 2 帧极简「限时闪照」编码（不加多余缓冲帧）：
+   *   - IDAT：静态表层（不参与动画序列，保留防电脑端穿帮机制）
+   *   - acTL：num_frames=2, num_plays=1（仅播 1 遍停在末帧）
+   *   - Frame 1 (fdAT)：受保护里层，停留 flashDurationMs / 1000s (dispose=1, blend=0)
+   *   - Frame 2 (fdAT)：直接复用表层 IDAT 的 zlib 压缩字节（零重复压缩），停留 3600/1s (dispose=0, blend=0)
+   */
+  function composeFlashFromRgba(params) {
+    const codec = getCodec();
+    const protector = getProtector();
+
+    const width = params.width;
+    const height = params.height;
+    const coverRgba = params.coverRgba;
+    const hiddenRgba = params.hiddenRgba;
+    const protection = params.protection || {};
+    const flashDurationMs = clampFlashDurationMs(params.flashDurationMs);
+    const suggestedName = params.suggestedName || "cloaked_flash.png";
+
+    const rngHidden = protector.createRng();
+    const protectedHiddenRgba = protector.protectRgba(
+      hiddenRgba,
+      width,
+      height,
+      protection,
+      rngHidden
+    );
+
+    // 表层仅压缩一次，同一份 zlib 字节同时用于 IDAT 与第 2 帧 fdAT
+    const coverPngBytes = codec.encodeRgbaToPng(coverRgba, width, height, {
+      maxChunkSize: MAX_DATA_CHUNK_SIZE,
+      zlibLevel: 6,
+    });
+    const hiddenPngBytes = codec.encodeRgbaToPng(protectedHiddenRgba, width, height, {
+      maxChunkSize: MAX_DATA_CHUNK_SIZE,
+      zlibLevel: 6,
+    });
+
+    const coverIdats = extractIdatPayloads(coverPngBytes);
+    const hiddenIdats = extractIdatPayloads(hiddenPngBytes);
+
+    const ihdrData = new Uint8Array(13);
+    codec.writeU32BE(ihdrData, 0, width);
+    codec.writeU32BE(ihdrData, 4, height);
+    ihdrData[8] = 8;
+    ihdrData[9] = 6;
+    ihdrData[10] = 0;
+    ihdrData[11] = 0;
+    ihdrData[12] = 0;
+
+    const actlData = new Uint8Array(8);
+    codec.writeU32BE(actlData, 0, 2); // num_frames = 2
+    codec.writeU32BE(actlData, 4, 1); // num_plays = 1
+
+    const parts = [codec.PNG_SIGNATURE, codec.makeChunk("IHDR", ihdrData)];
+    const ancChunks = buildPreActlAncillaryChunks();
+    for (let i = 0; i < ancChunks.length; i++) parts.push(ancChunks[i]);
+    parts.push(codec.makeChunk("acTL", actlData));
+
+    // 默认静态封面帧 IDAT（无前置 fcTL）
+    for (let i = 0; i < coverIdats.length; i++) {
+      parts.push(codec.makeChunk("IDAT", coverIdats[i]));
+    }
+
+    let seq = 0;
+
+    // 第 1 帧 (fdAT)：里层，停留自定义毫秒数（dispose=1, blend=0）
+    parts.push(
+      codec.makeChunk(
+        "fcTL",
+        makeFctlData(seq++, width, height, 0, 0, flashDurationMs, 1000, 1, 0)
+      )
+    );
+    for (let i = 0; i < hiddenIdats.length; i++) {
+      const fdat = new Uint8Array(4 + hiddenIdats[i].length);
+      codec.writeU32BE(fdat, 0, seq++);
+      fdat.set(hiddenIdats[i], 4);
+      parts.push(codec.makeChunk("fdAT", fdat));
+    }
+
+    // 第 2 帧 (fdAT)：表层副本（直接复用 coverIdats 压缩数据），停留 3600s（dispose=0, blend=0）
+    parts.push(
+      codec.makeChunk(
+        "fcTL",
+        makeFctlData(
+          seq++,
+          width,
+          height,
+          0,
+          0,
+          FLASH_HOLD_COVER_DELAY_NUM,
+          FLASH_HOLD_COVER_DELAY_DEN,
+          0,
+          0
+        )
+      )
+    );
+    for (let i = 0; i < coverIdats.length; i++) {
+      const fdat = new Uint8Array(4 + coverIdats[i].length);
+      codec.writeU32BE(fdat, 0, seq++);
+      fdat.set(coverIdats[i], 4);
+      parts.push(codec.makeChunk("fdAT", fdat));
+    }
+
+    parts.push(codec.makeChunk("IEND", new Uint8Array(0)));
+
+    return {
+      apngBytes: codec.concatUint8Arrays(parts),
+      coverPngBytes: coverPngBytes,
+      hiddenPngBytes: hiddenPngBytes,
+      width: width,
+      height: height,
+      numFrames: 2,
+      numPlays: 1,
+      flashDurationMs: flashDurationMs,
+      isFlash: true,
+      isAnimated: false,
+      suggestedName: suggestedName,
+    };
+  }
+
+  // ---- 纯前端 256 色共享调色板量化器（5-bit RGB 直方图 + Median Cut + 2×2 有序微抖动） ----
+  const BAYER_2X2_DELTA = new Int8Array([-6, 2, 6, -2]);
+
+  function buildSharedPalette256(coverRgba, hiddenFrames, width, height) {
+    const pixelCount = width * height;
+    const hist = new Uint32Array(32768);
+    let hasTransparent = false;
+
+    function sampleRgba(rgba, targetSamples, weight) {
+      const step = Math.max(1, Math.floor(pixelCount / Math.max(1, targetSamples)));
+      for (let p = 0; p < pixelCount; p += step) {
+        const off = p * 4;
+        if (rgba[off + 3] < 128) {
+          hasTransparent = true;
+        } else {
+          const idx =
+            ((rgba[off] >> 3) << 10) | ((rgba[off + 1] >> 3) << 5) | (rgba[off + 2] >> 3);
+          hist[idx] += weight;
+        }
+      }
+    }
+
+    // 采样表层（略高权重保证静态封面色彩清晰）与均匀抽样的动画帧
+    sampleRgba(coverRgba, 16000, 2);
+    const frameCount = hiddenFrames.length;
+    const maxSampledFrames = Math.min(frameCount, 24);
+    const perFrameBudget = Math.max(1500, Math.floor(48000 / Math.max(1, maxSampledFrames)));
+    for (let s = 0; s < maxSampledFrames; s++) {
+      const fIdx =
+        maxSampledFrames === 1
+          ? 0
+          : Math.min(frameCount - 1, Math.round((s * (frameCount - 1)) / (maxSampledFrames - 1)));
+      sampleRgba(hiddenFrames[fIdx].rgba, perFrameBudget, 1);
+    }
+
+    // 若未在采样中命中透明像素，快速复检表层是否存在透明像素
+    if (!hasTransparent) {
+      for (let p = 0; p < pixelCount; p += Math.max(1, Math.floor(pixelCount / 2048))) {
+        if (coverRgba[p * 4 + 3] < 128) {
+          hasTransparent = true;
+          break;
+        }
+      }
+    }
+
+    const entries = [];
+    for (let i = 0; i < 32768; i++) {
+      const cnt = hist[i];
+      if (cnt > 0) {
+        entries.push({
+          r: (i >> 10) & 31,
+          g: (i >> 5) & 31,
+          b: i & 31,
+          count: cnt,
+        });
+      }
+    }
+
+    const maxOpaqueColors = hasTransparent ? 255 : 256;
+
+    function makeBox(list) {
+      let rMin = 31;
+      let rMax = 0;
+      let gMin = 31;
+      let gMax = 0;
+      let bMin = 31;
+      let bMax = 0;
+      let total = 0;
+      for (let i = 0; i < list.length; i++) {
+        const e = list[i];
+        if (e.r < rMin) rMin = e.r;
+        if (e.r > rMax) rMax = e.r;
+        if (e.g < gMin) gMin = e.g;
+        if (e.g > gMax) gMax = e.g;
+        if (e.b < bMin) bMin = e.b;
+        if (e.b > bMax) bMax = e.b;
+        total += e.count;
+      }
+      const rSpan = rMax - rMin;
+      const gSpan = gMax - gMin;
+      const bSpan = bMax - bMin;
+      const maxSpan =
+        rSpan >= gSpan ? (rSpan >= bSpan ? rSpan : bSpan) : gSpan >= bSpan ? gSpan : bSpan;
+      return {
+        list: list,
+        total: total,
+        rSpan: rSpan,
+        gSpan: gSpan,
+        bSpan: bSpan,
+        priority: maxSpan > 0 ? total * maxSpan : 0,
+      };
+    }
+
+    const boxes = entries.length > 0 ? [makeBox(entries)] : [];
+    while (boxes.length > 0 && boxes.length < maxOpaqueColors) {
+      let bestIdx = -1;
+      let bestPri = 0;
+      for (let i = 0; i < boxes.length; i++) {
+        if (boxes[i].list.length > 1 && boxes[i].priority > bestPri) {
+          bestPri = boxes[i].priority;
+          bestIdx = i;
+        }
+      }
+      if (bestIdx < 0) break;
+
+      const box = boxes[bestIdx];
+      const list = box.list;
+      if (box.gSpan >= box.rSpan && box.gSpan >= box.bSpan) {
+        list.sort(function (a, b) {
+          return a.g - b.g;
+        });
+      } else if (box.rSpan >= box.bSpan) {
+        list.sort(function (a, b) {
+          return a.r - b.r;
+        });
+      } else {
+        list.sort(function (a, b) {
+          return a.b - b.b;
+        });
+      }
+
+      const half = box.total / 2;
+      let acc = 0;
+      let split = 1;
+      for (let i = 0; i < list.length - 1; i++) {
+        acc += list[i].count;
+        if (acc >= half) {
+          split = i + 1;
+          break;
+        }
+      }
+      const left = list.slice(0, split);
+      const right = list.slice(split);
+      boxes.splice(bestIdx, 1, makeBox(left), makeBox(right));
+    }
+
+    const opaqueStart = hasTransparent ? 1 : 0;
+    const totalColors = Math.max(1, opaqueStart + boxes.length);
+    const paletteRgb = new Uint8Array(totalColors * 3);
+    if (hasTransparent) {
+      paletteRgb[0] = 0;
+      paletteRgb[1] = 0;
+      paletteRgb[2] = 0;
+    }
+
+    for (let i = 0; i < boxes.length; i++) {
+      const list = boxes[i].list;
+      let sumR = 0;
+      let sumG = 0;
+      let sumB = 0;
+      let sumW = 0;
+      for (let j = 0; j < list.length; j++) {
+        const e = list[j];
+        const r8 = (e.r << 3) | (e.r >> 2);
+        const g8 = (e.g << 3) | (e.g >> 2);
+        const b8 = (e.b << 3) | (e.b >> 2);
+        sumR += r8 * e.count;
+        sumG += g8 * e.count;
+        sumB += b8 * e.count;
+        sumW += e.count;
+      }
+      const pOff = (opaqueStart + i) * 3;
+      paletteRgb[pOff] = sumW > 0 ? Math.round(sumR / sumW) : 0;
+      paletteRgb[pOff + 1] = sumW > 0 ? Math.round(sumG / sumW) : 0;
+      paletteRgb[pOff + 2] = sumW > 0 ? Math.round(sumB / sumW) : 0;
+    }
+
+    const lut = new Int16Array(32768);
+    lut.fill(-1);
+
+    return {
+      paletteRgb: paletteRgb,
+      paletteAlpha: hasTransparent ? new Uint8Array([0]) : null,
+      hasTransparent: hasTransparent,
+      opaqueStart: opaqueStart,
+      numColors: totalColors,
+      lut: lut,
+    };
+  }
+
+  function mapRgbaToPalette256(rgba, width, height, pal) {
+    const out = new Uint8Array(width * height);
+    const paletteRgb = pal.paletteRgb;
+    const opaqueStart = pal.opaqueStart;
+    const numColors = pal.numColors;
+    const hasTransparent = pal.hasTransparent;
+    const lut = pal.lut;
+
+    for (let y = 0; y < height; y++) {
+      const bayerRow = (y & 1) << 1;
+      const rowPix = y * width;
+      for (let x = 0; x < width; x++) {
+        const p = rowPix + x;
+        const off = p * 4;
+        if (hasTransparent && rgba[off + 3] < 128) {
+          out[p] = 0;
+          continue;
+        }
+        const d = BAYER_2X2_DELTA[bayerRow | (x & 1)];
+        let r = rgba[off] + d;
+        let g = rgba[off + 1] + d;
+        let b = rgba[off + 2] + d;
+        if (r < 0) r = 0;
+        else if (r > 255) r = 255;
+        if (g < 0) g = 0;
+        else if (g > 255) g = 255;
+        if (b < 0) b = 0;
+        else if (b > 255) b = 255;
+
+        const key = ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3);
+        let bestIdx = lut[key];
+        if (bestIdx < 0) {
+          const qr = ((r >> 3) << 3) | (r >> 5);
+          const qg = ((g >> 3) << 3) | (g >> 5);
+          const qb = ((b >> 3) << 3) | (b >> 5);
+          bestIdx = opaqueStart;
+          let bestDist = 0x7fffffff;
+          for (let ci = opaqueStart; ci < numColors; ci++) {
+            const cOff = ci * 3;
+            const dr = qr - paletteRgb[cOff];
+            const dg = qg - paletteRgb[cOff + 1];
+            const db = qb - paletteRgb[cOff + 2];
+            const dist = dr * dr * 2 + dg * dg * 4 + db * db;
+            if (dist < bestDist) {
+              bestDist = dist;
+              bestIdx = ci;
+              if (dist === 0) break;
+            }
+          }
+          lut[key] = bestIdx;
+        }
+        out[p] = bestIdx;
+      }
+    }
+    return out;
+  }
+
+  /**
+   * 多帧动态里层（GIF / APNG / 视频抽帧）伪装编码：
+   *   - IDAT：静态表层（不参与动画循环）
+   *   - acTL：num_frames = hiddenFrames.length, num_plays = 0（无限循环），偏移量精确维持 131,179
+   *   - 默认跳过噪点与 pHash（动态里层防体积暴涨）；支持可选 quantize256（PNG8 256 色共享调色板极限压缩）
+   */
+  function composeAnimatedFromRgba(params) {
+    const codec = getCodec();
+    const protector = getProtector();
+
+    const width = params.width;
+    const height = params.height;
+    const coverRgba = params.coverRgba;
+    const hiddenFrames = Array.isArray(params.hiddenFrames) ? params.hiddenFrames : [];
+    const quantize256 = Boolean(params.quantize256);
+    const enableHashPerturb = Boolean(
+      !quantize256 && params.protection && params.protection.enableHashPerturb === true
+    );
+    const suggestedName = params.suggestedName || "cloaked_anim.png";
+    const onProgress = typeof params.onProgress === "function" ? params.onProgress : null;
+
+    if (hiddenFrames.length === 0) {
+      throw new Error("动态里层帧列表为空");
+    }
+
+    const actlData = new Uint8Array(8);
+    codec.writeU32BE(actlData, 0, hiddenFrames.length);
+    codec.writeU32BE(actlData, 4, 0); // num_plays = 0 (无限循环)
+
+    if (quantize256) {
+      const pal = buildSharedPalette256(coverRgba, hiddenFrames, width, height);
+      const coverIndices = mapRgbaToPalette256(coverRgba, width, height, pal);
+      const coverPngBytes = codec.encodeIndexedToPng(
+        coverIndices,
+        width,
+        height,
+        pal.paletteRgb,
+        pal.paletteAlpha,
+        { maxChunkSize: MAX_DATA_CHUNK_SIZE, zlibLevel: 6 }
+      );
+      const coverIdats = extractIdatPayloads(coverPngBytes);
+
+      const ihdrData = new Uint8Array(13);
+      codec.writeU32BE(ihdrData, 0, width);
+      codec.writeU32BE(ihdrData, 4, height);
+      ihdrData[8] = 8; // bit_depth = 8
+      ihdrData[9] = 3; // color_type = 3 (Indexed PNG8)
+      ihdrData[10] = 0;
+      ihdrData[11] = 0;
+      ihdrData[12] = 0;
+
+      const parts = [codec.PNG_SIGNATURE, codec.makeChunk("IHDR", ihdrData)];
+      const ancChunks = buildPreActlAncillaryChunks();
+      for (let i = 0; i < ancChunks.length; i++) parts.push(ancChunks[i]);
+      parts.push(codec.makeChunk("acTL", actlData));
+      parts.push(codec.makeChunk("PLTE", pal.paletteRgb));
+      if (pal.paletteAlpha && pal.paletteAlpha.length > 0) {
+        parts.push(codec.makeChunk("tRNS", pal.paletteAlpha));
+      }
+      for (let i = 0; i < coverIdats.length; i++) {
+        parts.push(codec.makeChunk("IDAT", coverIdats[i]));
+      }
+
+      let seq = 0;
+      let totalDurationMs = 0;
+      for (let f = 0; f < hiddenFrames.length; f++) {
+        const frame = hiddenFrames[f];
+        const delayMs = clampFrameDelayMs(frame.delayMs);
+        totalDurationMs += delayMs;
+
+        const frameIndices = mapRgbaToPalette256(frame.rgba, width, height, pal);
+        const frameIdats = codec.compressIndexedScanlines(frameIndices, width, height, {
+          maxChunkSize: MAX_DATA_CHUNK_SIZE,
+          zlibLevel: 6,
+        });
+
+        parts.push(
+          codec.makeChunk(
+            "fcTL",
+            makeFctlData(seq++, width, height, 0, 0, delayMs, 1000, 1, 0)
+          )
+        );
+        for (let c = 0; c < frameIdats.length; c++) {
+          const payload = frameIdats[c];
+          const fdat = new Uint8Array(4 + payload.length);
+          codec.writeU32BE(fdat, 0, seq++);
+          fdat.set(payload, 4);
+          parts.push(codec.makeChunk("fdAT", fdat));
+        }
+
+        if (onProgress) {
+          onProgress(f + 1, hiddenFrames.length);
+        }
+      }
+
+      parts.push(codec.makeChunk("IEND", new Uint8Array(0)));
+      return {
+        apngBytes: codec.concatUint8Arrays(parts),
+        coverPngBytes: coverPngBytes,
+        hiddenPngBytes: null,
+        width: width,
+        height: height,
+        numFrames: hiddenFrames.length,
+        numPlays: 0,
+        totalDurationMs: totalDurationMs,
+        isFlash: false,
+        isAnimated: true,
+        quantized256: true,
+        suggestedName: suggestedName,
+      };
+    }
+
+    const coverPngBytes = codec.encodeRgbaToPng(coverRgba, width, height, {
+      maxChunkSize: MAX_DATA_CHUNK_SIZE,
+      zlibLevel: 6,
+    });
+    const coverIdats = extractIdatPayloads(coverPngBytes);
+
+    const ihdrData = new Uint8Array(13);
+    codec.writeU32BE(ihdrData, 0, width);
+    codec.writeU32BE(ihdrData, 4, height);
+    ihdrData[8] = 8;
+    ihdrData[9] = 6;
+    ihdrData[10] = 0;
+    ihdrData[11] = 0;
+    ihdrData[12] = 0;
+
+    const parts = [codec.PNG_SIGNATURE, codec.makeChunk("IHDR", ihdrData)];
+    const ancChunks = buildPreActlAncillaryChunks();
+    for (let i = 0; i < ancChunks.length; i++) parts.push(ancChunks[i]);
+    parts.push(codec.makeChunk("acTL", actlData));
+
+    for (let i = 0; i < coverIdats.length; i++) {
+      parts.push(codec.makeChunk("IDAT", coverIdats[i]));
+    }
+
+    const rng = enableHashPerturb ? protector.createRng() : null;
+    const lightProtection = {
+      noiseLevel: "off",
+      enablePhashPerturb: false,
+      enableHashPerturb: enableHashPerturb,
+    };
+
+    let seq = 0;
+    let totalDurationMs = 0;
+
+    for (let f = 0; f < hiddenFrames.length; f++) {
+      const frame = hiddenFrames[f];
+      const delayMs = clampFrameDelayMs(frame.delayMs);
+      totalDurationMs += delayMs;
+
+      const frameRgba = enableHashPerturb
+        ? protector.protectRgba(frame.rgba, width, height, lightProtection, rng)
+        : frame.rgba;
+
+      const framePng = codec.encodeRgbaToPng(frameRgba, width, height, {
+        maxChunkSize: MAX_DATA_CHUNK_SIZE,
+        zlibLevel: 6,
+      });
+      const frameIdats = extractIdatPayloads(framePng);
+
+      parts.push(
+        codec.makeChunk(
+          "fcTL",
+          makeFctlData(seq++, width, height, 0, 0, delayMs, 1000, 1, 0)
+        )
+      );
+      for (let c = 0; c < frameIdats.length; c++) {
+        const payload = frameIdats[c];
+        const fdat = new Uint8Array(4 + payload.length);
+        codec.writeU32BE(fdat, 0, seq++);
+        fdat.set(payload, 4);
+        parts.push(codec.makeChunk("fdAT", fdat));
+      }
+
+      if (onProgress) {
+        onProgress(f + 1, hiddenFrames.length);
+      }
+    }
+
+    parts.push(codec.makeChunk("IEND", new Uint8Array(0)));
+
+    return {
+      apngBytes: codec.concatUint8Arrays(parts),
+      coverPngBytes: coverPngBytes,
+      hiddenPngBytes: null,
+      width: width,
+      height: height,
+      numFrames: hiddenFrames.length,
+      numPlays: 0,
+      totalDurationMs: totalDurationMs,
+      isFlash: false,
+      isAnimated: true,
+      quantized256: false,
+      suggestedName: suggestedName,
+    };
+  }
+
+  /**
+   * 完整解码任意 APNG 的动画帧序列（含每帧全尺寸 RGBA 与延迟 ms），供多帧动图里层导入使用。
+   */
+  function decodeApngFrames(rawBytes) {
+    const header = inspectApngHeader(rawBytes);
+    if (!header.isApng) {
+      throw new Error("不是多帧 APNG 文件");
+    }
+    const frames = parseApngFrames(rawBytes);
+    // 若第 0 帧无 fcTL，说明默认 IDAT 不参与动画循环，仅取动画帧序列
+    const animItems =
+      frames.length >= 2 && frames[0].control === null ? frames.slice(1) : frames;
+    if (animItems.length === 0) {
+      throw new Error("APNG 中未找到有效动画帧");
+    }
+    const rendered = renderFrameSequence(
+      animItems,
+      header.width,
+      header.height,
+      animItems.length
+    );
+    const outFrames = [];
+    for (let i = 0; i < rendered.length; i++) {
+      outFrames.push({
+        rgba: rendered[i].data,
+        delayMs: getFctlDelayMs(animItems[i].control),
+      });
+    }
+    return {
+      width: rendered[0].width,
+      height: rendered[0].height,
+      frames: outFrames,
+    };
+  }
+
+  /**
+   * 将多帧里层重新封装为可独立无限循环播放的纯里层 APNG（首帧含 fcTL+IDAT 参与循环）。
+   */
+  function buildStandaloneAnimatedApng(renderedFrames, controls, width, height) {
+    const codec = getCodec();
+    const ihdrData = new Uint8Array(13);
+    codec.writeU32BE(ihdrData, 0, width);
+    codec.writeU32BE(ihdrData, 4, height);
+    ihdrData[8] = 8;
+    ihdrData[9] = 6;
+    ihdrData[10] = 0;
+    ihdrData[11] = 0;
+    ihdrData[12] = 0;
+
+    const actlData = new Uint8Array(8);
+    codec.writeU32BE(actlData, 0, renderedFrames.length);
+    codec.writeU32BE(actlData, 4, 0); // 无限循环
+
+    const parts = [
+      codec.PNG_SIGNATURE,
+      codec.makeChunk("IHDR", ihdrData),
+      codec.makeChunk("acTL", actlData),
+    ];
+
+    let seq = 0;
+    for (let i = 0; i < renderedFrames.length; i++) {
+      const ctrl = controls[i];
+      const delayNum = ctrl && ctrl.delayNum > 0 ? ctrl.delayNum : 100;
+      const delayDen = ctrl && ctrl.delayDen > 0 ? ctrl.delayDen : 1000;
+
+      const framePng = codec.encodeRgbaToPng(renderedFrames[i].data, width, height, {
+        maxChunkSize: MAX_DATA_CHUNK_SIZE,
+        zlibLevel: 6,
+      });
+      const idats = extractIdatPayloads(framePng);
+
+      parts.push(
+        codec.makeChunk(
+          "fcTL",
+          makeFctlData(seq++, width, height, 0, 0, delayNum, delayDen, 1, 0)
+        )
+      );
+
+      if (i === 0) {
+        for (let c = 0; c < idats.length; c++) {
+          parts.push(codec.makeChunk("IDAT", idats[c]));
+        }
+      } else {
+        for (let c = 0; c < idats.length; c++) {
+          const payload = idats[c];
+          const fdat = new Uint8Array(4 + payload.length);
+          codec.writeU32BE(fdat, 0, seq++);
+          fdat.set(payload, 4);
+          parts.push(codec.makeChunk("fdAT", fdat));
+        }
+      }
+    }
+
+    parts.push(codec.makeChunk("IEND", new Uint8Array(0)));
+    return codec.concatUint8Arrays(parts);
+  }
+
+  // ---- APNG Uncloaker (supports v2.6 Flash/Animated, v1.4/v1.3/v1.2, v1.1, and v1.0) ----
   const CHUNK_BEFORE_IDAT = new Set([
     "cHRM",
     "gAMA",
@@ -544,45 +1231,79 @@
     }
 
     let coverImg;
-    let hiddenImg;
+    let hiddenImg = null;
+    let hiddenBytesOverride = null;
+    let isFlashPhoto = false;
+    let isAnimatedHidden = false;
+    let hiddenFrameCount = 1;
 
     if (frames.length >= 3 && frames[0].control === null) {
       const defaultIdat = codec.decodePngToRgba(frames[0].pngBytes);
-      const animRendered = renderFrameSequence(
-        frames.slice(1),
-        header.width,
-        header.height,
-        2
-      );
-      const animF1 = animRendered[0];
-      const animF2 = animRendered[1];
-      const ctrl2 = frames[2].control;
-      const isHoldFrame =
-        (ctrl2 !== null && ctrl2.width === 1 && ctrl2.height === 1) ||
-        uint8Equal(animF1.data, animF2.data);
+      const animFrames = frames.slice(1);
+      const lastAnimCtrl = animFrames[animFrames.length - 1].control;
+      const lastDelaySec = getFctlDelaySeconds(lastAnimCtrl);
 
-      if (isHoldFrame) {
-        // v1.4 / v1.3 / v1.2 / target.png: default IDAT = cover, anim frame 1 = hidden
+      // 1. 识别 2 帧限时闪照：num_frames === 2 且 (num_plays === 1 或 末帧停留 >= 60s)
+      if (
+        animFrames.length === 2 &&
+        (header.numPlays === 1 || lastDelaySec >= FLASH_UNCLOAK_HOLD_THRESHOLD_SEC)
+      ) {
+        const renderedFirst = renderFrameSequence(animFrames, header.width, header.height, 1);
         coverImg = defaultIdat;
-        hiddenImg = animF1;
+        hiddenImg = renderedFirst[0];
+        isFlashPhoto = true;
+        hiddenFrameCount = 1;
       } else {
-        // v1.1: anim frame 1 = cover, anim frame 2 = hidden
-        coverImg = animF1;
-        hiddenImg = animF2;
+        // 2. 判定是否为常规 1×1 透明维持帧或同像素双帧伪装
+        const animRendered2 = renderFrameSequence(animFrames, header.width, header.height, 2);
+        const animF1 = animRendered2[0];
+        const animF2 = animRendered2[1];
+        const ctrl2 = animFrames[1].control;
+        const isHoldFrame =
+          animFrames.length === 2 &&
+          ((ctrl2 !== null && ctrl2.width === 1 && ctrl2.height === 1) ||
+            uint8Equal(animF1.data, animF2.data));
+
+        if (isHoldFrame) {
+          // 常规三帧结构（默认 IDAT = 表层，动画第 1 帧 = 里层，第 2 帧 = 维持帧）
+          coverImg = defaultIdat;
+          hiddenImg = animF1;
+          hiddenFrameCount = 1;
+        } else {
+          // 3. 多帧动态里层（GIF / APNG / MP4）：保留表层，将全部里层动画帧重封为可独立无限循环 APNG
+          const allAnimRendered = renderFrameSequence(
+            animFrames,
+            header.width,
+            header.height,
+            animFrames.length
+          );
+          const animCtrls = animFrames.map(function (f) {
+            return f.control;
+          });
+          coverImg = defaultIdat;
+          hiddenImg = allAnimRendered[0];
+          hiddenBytesOverride = buildStandaloneAnimatedApng(
+            allAnimRendered,
+            animCtrls,
+            allAnimRendered[0].width,
+            allAnimRendered[0].height
+          );
+          isAnimatedHidden = true;
+          hiddenFrameCount = allAnimRendered.length;
+        }
       }
     } else {
-      // v1.0 / traditional 2-frame APNG
+      // v1.0 / 传统 2 帧 APNG
       const rendered = renderFrameSequence(frames, header.width, header.height, 2);
       coverImg = rendered[0];
       hiddenImg = rendered[1];
+      hiddenFrameCount = 1;
     }
 
     const coverPngBytes = codec.encodeRgbaToPng(coverImg.data, coverImg.width, coverImg.height);
-    const hiddenPngBytes = codec.encodeRgbaToPng(
-      hiddenImg.data,
-      hiddenImg.width,
-      hiddenImg.height
-    );
+    const hiddenPngBytes =
+      hiddenBytesOverride ||
+      codec.encodeRgbaToPng(hiddenImg.data, hiddenImg.width, hiddenImg.height);
 
     return {
       sourceFilename: sourceFilename || "image.png",
@@ -591,12 +1312,19 @@
       coverSize: [coverImg.width, coverImg.height],
       hiddenSize: [hiddenImg.width, hiddenImg.height],
       frameCount: frames.length,
+      hiddenFrameCount: hiddenFrameCount,
+      isFlash: isFlashPhoto,
+      isAnimatedHidden: isAnimatedHidden,
     };
   }
 
   NS.ApngEngine = {
-    VERSION: "1.5.12.1",
+    VERSION: "2.6",
     NOT_CLOAKED_MESSAGE: NOT_CLOAKED_MESSAGE,
+    FLASH_DURATION_MIN_MS: FLASH_DURATION_MIN_MS,
+    FLASH_DURATION_MAX_MS: FLASH_DURATION_MAX_MS,
+    DEFAULT_FLASH_DURATION_MS: DEFAULT_FLASH_DURATION_MS,
+    clampFlashDurationMs: clampFlashDurationMs,
     isSupportedImageName: isSupportedImageName,
     sanitizeStem: sanitizeStem,
     getStem: getStem,
@@ -604,7 +1332,10 @@
     buildHiddenStem: buildHiddenStem,
     allocateUniqueNameInSet: allocateUniqueNameInSet,
     inspectApngHeader: inspectApngHeader,
+    decodeApngFrames: decodeApngFrames,
     composeFromRgba: composeFromRgba,
+    composeFlashFromRgba: composeFlashFromRgba,
+    composeAnimatedFromRgba: composeAnimatedFromRgba,
     uncloakBytes: uncloakBytes,
   };
 

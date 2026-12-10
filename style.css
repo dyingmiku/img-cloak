@@ -1,5 +1,5 @@
 /* ============================================================================
- * 凯酱 APNG伪装与去伪装工具 v2.5.7 - 轻二次元 / 清新樱花粉双色主题样式表
+ * 凯酱 APNG伪装与去伪装工具 v2.6.1 - 轻二次元 / 清新樱花粉双色主题样式表
  *   - 左侧伪装模块：樱花粉 / 莓果粉主调 (#F472B6 -> #EC4899)
  *   - 右侧去伪装模块：清新青绿 / 天蓝主调 (#34D399 / #0EA5E9)
  *   - 自定义站点 Logo + 高对比度图片框层级，100% 纯离线零外部依赖
@@ -153,6 +153,31 @@ body {
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+.changelog-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--sakura-700);
+  background: linear-gradient(135deg, #FFF5F8 0%, #FFEAF2 100%);
+  border: 1px solid var(--sakura-200);
+  box-shadow: 0 2px 6px rgba(236, 72, 153, 0.1);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.16s ease, box-shadow 0.16s ease;
+}
+
+.changelog-btn:hover {
+  background: linear-gradient(135deg, var(--sakura-100) 0%, #FDE2EE 100%);
+  border-color: var(--sakura-400);
+  color: #9D174D;
+  transform: translateY(-1px);
+  box-shadow: 0 4px 10px rgba(236, 72, 153, 0.18);
 }
 
 .feedback-label {
@@ -1016,9 +1041,38 @@ body.is-canvas-fullscreen #appShell {
   -webkit-user-drag: none;
 }
 
-/* 伪装图预览区右上角 表图 / 里图 切换胶囊按钮 */
+/* 伪装图预览区右上角 表图 / 里图 切换胶囊与限时闪照重播按钮 */
 .section-header-preview {
   align-items: center;
+}
+
+.preview-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.btn-replay-flash {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2.5px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--sakura-300);
+  background: linear-gradient(135deg, #FFFFFF 0%, #FFF1F6 100%);
+  color: var(--sakura-700);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.35;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.btn-replay-flash:hover:not(:disabled) {
+  background: linear-gradient(135deg, var(--sakura-400) 0%, var(--sakura-500) 100%);
+  border-color: var(--sakura-500);
+  color: #FFFFFF;
 }
 
 .preview-frame-toggle {
@@ -1817,6 +1871,78 @@ body.is-canvas-fullscreen #appShell {
   display: none;
 }
 
+/* v2.6 限时闪照快捷时长胶囊 & 互斥提示 & 动态里图防爆体积参数卡 */
+.flash-preset-group {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.btn-flash-preset {
+  padding: 2.5px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--sakura-200);
+  background-color: #FFF9FB;
+  color: #475569;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
+.btn-flash-preset:hover:not(:disabled) {
+  background-color: var(--sakura-100);
+  border-color: var(--sakura-400);
+  color: var(--sakura-700);
+}
+
+.btn-flash-preset.is-active:not(:disabled) {
+  background: linear-gradient(135deg, var(--sakura-400) 0%, var(--sakura-500) 100%);
+  border-color: var(--sakura-500);
+  color: #FFFFFF;
+  box-shadow: 0 2px 6px rgba(236, 72, 153, 0.22);
+}
+
+.flash-mutex-note {
+  font-size: 11.5px;
+  color: #92400E;
+  background-color: #FFFBEB;
+  border: 1px solid rgba(245, 158, 11, 0.28);
+  border-radius: 7px;
+  padding: 4px 8px;
+}
+
+.protection-mutex-note {
+  margin-top: 6px;
+}
+
+.anim-params-card {
+  background: linear-gradient(180deg, #FFF7FA 0%, #FFFFFF 100%);
+  border-color: var(--sakura-300);
+}
+
+.anim-params-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--sakura-700);
+  white-space: nowrap;
+}
+
+.anim-params-body {
+  margin-top: 6px;
+  padding-top: 7px;
+}
+
+.anim-quantize-row {
+  padding-top: 2px;
+}
+
+.select-input-compact {
+  flex: 0 0 auto;
+  min-width: 70px;
+}
+
 /* 表单行与输入控件 */
 .control-row {
   display: flex;
@@ -2289,7 +2415,7 @@ button:disabled {
     gap: 10px;
   }
 
-  /* 手机端顶栏双行紧凑化：第1行 Logo+标题+v2.5.7 同行不折行；第2行 反馈+GitHub+QQ 同行不折行 */
+  /* 手机端顶栏双行紧凑化：第1行 Logo+标题+v2.6.1 同行不折行；第2行 更新日志+反馈+GitHub+QQ 同行不折行 */
   .top-bar {
     flex-direction: column;
     align-items: stretch;
@@ -2325,29 +2451,30 @@ button:disabled {
 
   .top-bar-right {
     flex-wrap: nowrap;
-    gap: 6px;
+    gap: 5px;
     min-width: 0;
     justify-content: flex-start;
   }
 
   .feedback-label {
-    font-size: 11.5px;
+    font-size: 11px;
     flex-shrink: 0;
   }
 
+  .changelog-btn,
   .github-link,
   .qq-contact-btn {
-    padding: 4px 9px;
-    font-size: 11.5px;
-    gap: 4px;
+    padding: 3.5px 7.5px;
+    font-size: 11px;
+    gap: 3.5px;
     white-space: nowrap;
     flex-shrink: 0;
   }
 
   .github-icon,
   .qq-icon {
-    width: 13px;
-    height: 13px;
+    width: 12px;
+    height: 12px;
   }
 
   .main-panel {
@@ -3376,4 +3503,182 @@ body.is-tour-open .mode-switch-bar {
     border-color: var(--sakura-500);
     box-shadow: 0 0 0 2.5px rgba(244, 114, 182, 0.28);
   }
+}
+
+/* ==========================================================================
+ * 更新动态轻量弹窗（v2.6.1）
+ * ========================================================================== */
+.changelog-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background-color: rgba(15, 23, 42, 0.36);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  animation: changelogFadeIn 0.16s ease-out;
+}
+
+.changelog-modal.is-hidden {
+  display: none !important;
+}
+
+@keyframes changelogFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes changelogPopIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.changelog-card {
+  width: 100%;
+  max-width: 420px;
+  background: linear-gradient(180deg, #FFFFFF 0%, #FFF9FB 100%);
+  border: 1px solid var(--sakura-200);
+  border-radius: 16px;
+  box-shadow: 0 18px 46px rgba(15, 23, 42, 0.18), 0 4px 16px rgba(236, 72, 153, 0.12);
+  padding: 16px 18px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+  animation: changelogPopIn 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.changelog-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.changelog-title-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.changelog-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--sakura-400) 0%, var(--sakura-600) 100%);
+  box-shadow: 0 0 0 3px rgba(244, 114, 182, 0.2);
+}
+
+.changelog-title {
+  margin: 0;
+  font-size: 15.5px;
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.changelog-close-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  border: 1px solid var(--sakura-200);
+  background-color: #FFF5F8;
+  color: var(--sakura-700);
+  font-size: 17px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.changelog-close-btn:hover {
+  background-color: var(--sakura-500);
+  border-color: var(--sakura-500);
+  color: #FFFFFF;
+}
+
+.changelog-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.changelog-section-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--sakura-700);
+  letter-spacing: 0.02em;
+}
+
+.changelog-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.changelog-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-main);
+  padding: 8px 10px;
+  border-radius: 10px;
+  background-color: rgba(255, 255, 255, 0.9);
+  border: 1px solid rgba(244, 114, 182, 0.16);
+}
+
+.changelog-ver {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background-color: var(--sakura-100);
+  color: var(--sakura-700);
+  border: 1px solid var(--sakura-200);
+  margin-top: 1px;
+}
+
+.changelog-desc {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.changelog-todo-section {
+  padding-top: 10px;
+  border-top: 1px dashed var(--sakura-200);
+}
+
+.changelog-todo-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.changelog-todo-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #0F766E;
+  background-color: #F0FDFA;
+  border: 1px solid #99F6E4;
 }

@@ -1,5 +1,5 @@
 /* ============================================================================
- * APNG 伪装与去伪装工具 v2.5.7 - 原生 6 步交互式实操引导引擎
+ * APNG 伪装与去伪装工具 v2.6.1 - 原生 6 步交互式实操引导引擎
  * 特点：
  *   - 零外部依赖，传统 IIFE 封装（window.APNGCloak.Tour），100% 兼容离线单文件与 file://
  *   - 通过独立的 data-tour 属性解耦定位，单一配置数组集中管理 6 步流程，缺失目标自动跳过不报错
@@ -39,16 +39,16 @@
       media: [
         {
           assetKey: "full",
-          fallbackSrc: "assets/demo_full.png?v=2.5.7",
+          fallbackSrc: "assets/demo_full.png?v=2.6.1",
           label: "整图伪装",
-          desc: "用表图整张盖住里图",
+          desc: "用表层整张盖住里层",
           alt: "整图伪装示意图",
         },
         {
           assetKey: "sticker",
-          fallbackSrc: "assets/demo_sticker.png?v=2.5.7",
+          fallbackSrc: "assets/demo_sticker.png?v=2.6.1",
           label: "贴图伪装",
-          desc: "用贴图局部盖住里图",
+          desc: "用贴图局部盖住里层",
           alt: "贴图伪装示意图",
         },
       ],
@@ -60,7 +60,7 @@
       secondaryTarget: '[data-tour="mode-full-btn"]',
       requiredMode: "full",
       title: "整图伪装",
-      text: "放入表图和里图即可生成，里图支持多选或文件夹批量处理。",
+      text: "放入表层和里层即可生成，里层支持多选、文件夹批量以及 GIF/视频导入。",
       preferPlacement: "bottom",
     },
     {
@@ -70,7 +70,7 @@
       secondaryTarget: '[data-tour="mode-sticker-btn"]',
       requiredMode: "sticker",
       title: "贴图伪装",
-      text: "选择完里图，可挑选多张贴图，在画布内编辑（可点「放大画布」精细调整）。",
+      text: "选择完里层，可挑选多张贴图，在画布内编辑（可点「放大画布」精细调整）。",
       preferPlacement: "bottom",
     },
     {
@@ -78,15 +78,15 @@
       target: '[data-tour="controls"]',
       mobileTarget: ".cloak-action-block",
       title: "参数与一键生成",
-      text: "默认已是推荐配置，直接点「执行生成」即可；想调整表图提示字的大小位置，可在这里展开修改。",
-      mobileText: "默认已是推荐配置，直接点「执行生成」即可；想改表图提示字或防护参数，可在下方预览区下面展开设置。",
+      text: "默认已是推荐配置，直接点「执行生成」即可；想调整表层提示字的大小位置，可在这里展开修改。",
+      mobileText: "默认已是推荐配置，直接点「执行生成」即可；想改表层提示字或防护参数，可在下方预览区下面展开设置。",
       preferPlacement: "top",
     },
     {
       id: "preview",
       target: '[data-tour="preview"]',
       title: "预览核对与下载",
-      text: "可切换核对表图/里图效果，务必点击「下载图片」保存，不要长按预览图。",
+      text: "可切换核对表层/里层效果，务必点击「下载图片」保存，不要长按预览图。",
       preferPlacement: "bottom",
     },
     {
@@ -95,7 +95,7 @@
       title: "使用提醒",
       list: [
         "发 QQ 记得勾选「原图」",
-        "高频用整图伪装发图，建议定期更换表图",
+        "高频用整图伪装发图，建议定期更换表层",
         "「去伪装模块」支持批量还原伪装图",
       ],
       footnote: "全部图像均在本地处理，随时可点「使用教程」重看",

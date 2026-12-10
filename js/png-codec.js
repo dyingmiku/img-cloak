@@ -286,6 +286,60 @@
     return concatUint8Arrays(parts);
   }
 
+  /**
+   * Compress 8-bit palette indices (1 byte/pixel) with filter=0 (None) into zlib bytes
+   * and split into IDAT payload slices (maxChunkSize).
+   */
+  function compressIndexedScanlines(indices, width, height, options) {
+    const opts = options || {};
+    const maxChunkSize = opts.maxChunkSize || 65536;
+    const zlibLevel = opts.zlibLevel !== undefined ? opts.zlibLevel : 6;
+    const pako = getPako();
+
+    const rawScanlines = new Uint8Array((width + 1) * height);
+    for (let y = 0; y < height; y++) {
+      const dstOff = y * (width + 1);
+      rawScanlines[dstOff] = 0; // Filter 0 (None) — optimal for indexed-color PNG8
+      rawScanlines.set(indices.subarray(y * width, (y + 1) * width), dstOff + 1);
+    }
+    const compressed = pako.deflate(rawScanlines, { level: zlibLevel });
+    const slices = [];
+    for (let i = 0; i < compressed.length; i += maxChunkSize) {
+      slices.push(compressed.subarray(i, Math.min(i + maxChunkSize, compressed.length)));
+    }
+    return slices;
+  }
+
+  /**
+   * Encode 8-bit palette indices + RGB PLTE (+ optional tRNS alpha table) into a valid PNG8
+   * (IHDR bit_depth=8 color_type=3 + PLTE + optional tRNS + IDAT + IEND).
+   */
+  function encodeIndexedToPng(indices, width, height, paletteRgb, paletteAlpha, options) {
+    const ihdrData = new Uint8Array(13);
+    writeU32BE(ihdrData, 0, width);
+    writeU32BE(ihdrData, 4, height);
+    ihdrData[8] = 8; // bit_depth = 8
+    ihdrData[9] = 3; // color_type = 3 (Indexed-color)
+    ihdrData[10] = 0;
+    ihdrData[11] = 0;
+    ihdrData[12] = 0;
+
+    const parts = [
+      PNG_SIGNATURE,
+      makeChunk("IHDR", ihdrData),
+      makeChunk("PLTE", paletteRgb),
+    ];
+    if (paletteAlpha && paletteAlpha.length > 0) {
+      parts.push(makeChunk("tRNS", paletteAlpha));
+    }
+    const idatSlices = compressIndexedScanlines(indices, width, height, options);
+    for (let i = 0; i < idatSlices.length; i++) {
+      parts.push(makeChunk("IDAT", idatSlices[i]));
+    }
+    parts.push(makeChunk("IEND", new Uint8Array(0)));
+    return concatUint8Arrays(parts);
+  }
+
   // ---- Pure JS PNG RGBA Decoder (supports color types 0/2/3/4/6, bit depths 1/2/4/8/16, tRNS, Adam7) ----
   function unfilterScanlines(data, offset, width, height, bpp, rowBytes) {
     const out = new Uint8Array(height * rowBytes);
@@ -526,6 +580,8 @@
     makeChunk: makeChunk,
     parseChunks: parseChunks,
     encodeRgbaToPng: encodeRgbaToPng,
+    compressIndexedScanlines: compressIndexedScanlines,
+    encodeIndexedToPng: encodeIndexedToPng,
     decodePngToRgba: decodePngToRgba,
   };
 

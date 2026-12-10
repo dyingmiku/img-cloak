@@ -1,7 +1,8 @@
 /* ============================================================================
- * APNG 伪装与去伪装工具 v2.5.7 - 前端交互与工作流控制器
+ * APNG 伪装与去伪装工具 v2.6.1 - 前端交互与工作流控制器
  * 特点：
  *   - 传统 IIFE 封装（无 ES module，file:// 双击零报错）
+ *   - 支持常规静态伪装、2 帧自定义时长限时闪照、GIF / APNG 动图 & MP4 短视频抽帧动态里层
  *   - Blob Web Worker（单文件版与 https 版自动启用）+ 失败平滑降级为主线程异步分片
  *   - 全局防误拖跳转、webkitGetAsEntry 循环读取完整文件夹、file input 自动重置
  *   - File System Access API 安全上下文检测 + AbortError 静默 + 无覆盖写入 + ZIP 降级下载
@@ -13,6 +14,7 @@
   const NS = root.APNGCloak;
   const PngCodec = NS.PngCodec;
   const ApngEngine = NS.ApngEngine;
+  const GifDecoder = NS.GifDecoder;
 
   // ==========================================================================
   // 1. 工具函数：UI 让帧、Blob 下载、文件解码、尺寸对齐、文件夹遍历
@@ -44,8 +46,15 @@
   }
 
   function formatKB(byteLen) {
+    if (byteLen >= 1024 * 1024) {
+      return (byteLen / (1024 * 1024)).toFixed(2) + " MB";
+    }
     return (byteLen / 1024).toFixed(1) + " KB";
   }
+
+  const ANIM_SIZE_WARNING_BYTES = 15 * 1024 * 1024;
+  const VIDEO_UNSUPPORTED_CODEC_MSG =
+    "当前浏览器不支持该视频编码，请转为 H.264 MP4 后重试";
 
   /**
    * 兼容桌面端扩展名与移动端相册（部分移动端图片文件名无扩展名但具备 image/* MIME 类型）。
@@ -55,6 +64,269 @@
     if (ApngEngine.isSupportedImageName(file.name)) return true;
     if (file.type && file.type.toLowerCase().indexOf("image/") === 0) return true;
     return false;
+  }
+
+  const SUPPORTED_VIDEO_EXTS = [".mp4", ".mov", ".webm", ".m4v", ".mkv", ".avi", ".ogv"];
+
+  function isSupportedVideoFile(file) {
+    if (!file) return false;
+    const lower = String(file.name || "").toLowerCase();
+    for (let i = 0; i < SUPPORTED_VIDEO_EXTS.length; i++) {
+      if (lower.endsWith(SUPPORTED_VIDEO_EXTS[i])) return true;
+    }
+    const t = String(file.type || "").toLowerCase();
+    return t.indexOf("video/") === 0;
+  }
+
+  function isSupportedHiddenFile(file) {
+    return isSupportedImageFile(file) || isSupportedVideoFile(file);
+  }
+
+  function computeScaledDims(w, h, maxEdge) {
+    const limit = Math.round(Number(maxEdge) || 0);
+    if (limit <= 0 || Math.max(w, h) <= limit) {
+      return { width: w, height: h };
+    }
+    const scale = limit / Math.max(w, h);
+    return {
+      width: Math.max(1, Math.round(w * scale)),
+      height: Math.max(1, Math.round(h * scale)),
+    };
+  }
+
+  function scaleRgbaToSize(rgba, srcW, srcH, dstW, dstH) {
+    if (srcW === dstW && srcH === dstH) {
+      return new Uint8Array(rgba);
+    }
+    const srcCanvas = document.createElement("canvas");
+    srcCanvas.width = srcW;
+    srcCanvas.height = srcH;
+    const srcCtx = srcCanvas.getContext("2d");
+    srcCtx.putImageData(
+      new ImageData(
+        new Uint8ClampedArray(rgba.buffer, rgba.byteOffset, rgba.byteLength),
+        srcW,
+        srcH
+      ),
+      0,
+      0
+    );
+    const dstCanvas = document.createElement("canvas");
+    dstCanvas.width = dstW;
+    dstCanvas.height = dstH;
+    const dstCtx = dstCanvas.getContext("2d", { willReadFrequently: true });
+    dstCtx.imageSmoothingEnabled = true;
+    dstCtx.imageSmoothingQuality = "high";
+    dstCtx.clearRect(0, 0, dstW, dstH);
+    dstCtx.drawImage(srcCanvas, 0, 0, srcW, srcH, 0, 0, dstW, dstH);
+    const out = dstCtx.getImageData(0, 0, dstW, dstH);
+    return new Uint8Array(out.data.buffer);
+  }
+
+  /**
+   * 按最大帧率抽稀动画帧：跳过多余帧时将其停留时长累加至保留帧，保证播放总速度不变。
+   */
+  function decimateFramesByMaxFps(frames, maxFps) {
+    if (!frames || frames.length <= 1) {
+      return (frames || []).map(function (f) {
+        return { rgba: f.rgba, delayMs: Math.max(10, Math.round(f.delayMs || 100)) };
+      });
+    }
+    const fps = Number(maxFps) || 0;
+    if (fps <= 0) {
+      return frames.map(function (f) {
+        return { rgba: f.rgba, delayMs: Math.max(10, Math.round(f.delayMs || 100)) };
+      });
+    }
+    const minIntervalMs = 1000 / fps;
+    const kept = [
+      { rgba: frames[0].rgba, delayMs: Math.max(10, Math.round(frames[0].delayMs || 100)) },
+    ];
+    let accSinceKept = kept[0].delayMs;
+
+    for (let i = 1; i < frames.length; i++) {
+      const curDelay = Math.max(10, Math.round(frames[i].delayMs || 100));
+      if (accSinceKept >= minIntervalMs - 1) {
+        kept.push({ rgba: frames[i].rgba, delayMs: curDelay });
+        accSinceKept = curDelay;
+      } else {
+        kept[kept.length - 1].delayMs = Math.min(65535, kept[kept.length - 1].delayMs + curDelay);
+        accSinceKept += curDelay;
+      }
+    }
+    return kept;
+  }
+
+  function createOffscreenVideoElement(url) {
+    const video = document.createElement("video");
+    video.muted = true;
+    video.playsInline = true;
+    video.setAttribute("muted", "");
+    video.setAttribute("playsinline", "");
+    video.setAttribute("webkit-playsinline", "");
+    video.preload = "auto";
+    video.src = url;
+    return video;
+  }
+
+  function waitForVideoEvent(video, eventName, timeoutMs) {
+    return new Promise(function (resolve, reject) {
+      let settled = false;
+      const tid = setTimeout(function () {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(new Error(VIDEO_UNSUPPORTED_CODEC_MSG));
+      }, timeoutMs || 8000);
+
+      function onOk() {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        resolve();
+      }
+      function onErr() {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(new Error(VIDEO_UNSUPPORTED_CODEC_MSG));
+      }
+      function cleanup() {
+        clearTimeout(tid);
+        video.removeEventListener(eventName, onOk);
+        video.removeEventListener("error", onErr);
+      }
+      video.addEventListener(eventName, onOk);
+      video.addEventListener("error", onErr);
+    });
+  }
+
+  async function seekVideoAndCapture(video, targetTimeSec, canvas, ctx, w, h) {
+    const clampedTime = Math.max(
+      0,
+      Math.min(targetTimeSec, Math.max(0, (video.duration || 0) - 0.02))
+    );
+    if (Math.abs((video.currentTime || 0) - clampedTime) > 0.004 || video.readyState < 2) {
+      const seekPromise = waitForVideoEvent(video, "seeked", 6000);
+      video.currentTime = clampedTime;
+      await seekPromise;
+    }
+    ctx.clearRect(0, 0, w, h);
+    ctx.drawImage(video, 0, 0, w, h);
+    const imgData = ctx.getImageData(0, 0, w, h);
+    return new Uint8Array(imgData.data.buffer);
+  }
+
+  async function probeVideoAndExtractFrame(file, startSec) {
+    const url = URL.createObjectURL(file);
+    const video = createOffscreenVideoElement(url);
+    try {
+      const metaPromise = waitForVideoEvent(video, "loadeddata", 8000);
+      video.load();
+      await metaPromise;
+
+      const vw = video.videoWidth || 0;
+      const vh = video.videoHeight || 0;
+      const dur = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
+      if (!vw || !vh || dur <= 0) {
+        throw new Error(VIDEO_UNSUPPORTED_CODEC_MSG);
+      }
+
+      const canvas = document.createElement("canvas");
+      canvas.width = vw;
+      canvas.height = vh;
+      const ctx = canvas.getContext("2d", { willReadFrequently: true });
+      const firstRgba = await seekVideoAndCapture(video, Number(startSec) || 0, canvas, ctx, vw, vh);
+      const previewBlob = await new Promise(function (resolve) {
+        canvas.toBlob(function (b) {
+          resolve(b || new Blob([PngCodec.encodeRgbaToPng(firstRgba, vw, vh)], { type: "image/png" }));
+        }, "image/png");
+      });
+
+      return {
+        width: vw,
+        height: vh,
+        durationSec: dur,
+        firstFrameDecoded: { width: vw, height: vh, data: firstRgba },
+        previewBlob: previewBlob,
+      };
+    } catch (_err) {
+      throw new Error(VIDEO_UNSUPPORTED_CODEC_MSG);
+    } finally {
+      try {
+        video.pause();
+        video.removeAttribute("src");
+        video.load();
+      } catch (_e) {}
+      URL.revokeObjectURL(url);
+    }
+  }
+
+  async function extractVideoFrames(file, startSec, durationSec, maxEdge, maxFps, speed, onProgress) {
+    const url = URL.createObjectURL(file);
+    const video = createOffscreenVideoElement(url);
+    try {
+      const metaPromise = waitForVideoEvent(video, "loadeddata", 8000);
+      video.load();
+      await metaPromise;
+
+      const vw = video.videoWidth || 0;
+      const vh = video.videoHeight || 0;
+      const totalDur = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
+      if (!vw || !vh || totalDur <= 0) {
+        throw new Error(VIDEO_UNSUPPORTED_CODEC_MSG);
+      }
+
+      const dims = computeScaledDims(vw, vh, maxEdge);
+      const effStart = Math.max(0, Math.min(Number(startSec) || 0, Math.max(0, totalDur - 0.08)));
+      const reqDur = Math.max(0.5, Number(durationSec) || 3);
+      const effDur = Math.min(reqDur, Math.max(0.1, totalDur - effStart));
+      const effSpeed = Math.max(0.25, Math.min(8, Number(speed) || 1));
+      const fps = Number(maxFps) > 0 ? Number(maxFps) : 12;
+      const srcStepSec = effSpeed / fps;
+      const delayMs = Math.max(20, Math.round(1000 / fps));
+      const totalSteps = Math.max(2, Math.min(1200, Math.floor(effDur / srcStepSec) + 1));
+
+      const canvas = document.createElement("canvas");
+      canvas.width = dims.width;
+      canvas.height = dims.height;
+      const ctx = canvas.getContext("2d", { willReadFrequently: true });
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
+
+      const frames = [];
+      for (let i = 0; i < totalSteps; i++) {
+        const t = effStart + i * srcStepSec;
+        if (i > 0 && t > effStart + effDur + 0.001) break;
+        const rgba = await seekVideoAndCapture(video, t, canvas, ctx, dims.width, dims.height);
+        frames.push({ rgba: rgba, delayMs: delayMs });
+        if (onProgress) {
+          onProgress(i + 1, totalSteps);
+        }
+        await yieldToUI();
+      }
+
+      if (frames.length === 0) {
+        throw new Error(VIDEO_UNSUPPORTED_CODEC_MSG);
+      }
+      return {
+        width: dims.width,
+        height: dims.height,
+        frames: frames,
+      };
+    } catch (err) {
+      if (err && err.message === VIDEO_UNSUPPORTED_CODEC_MSG) {
+        throw err;
+      }
+      throw new Error(VIDEO_UNSUPPORTED_CODEC_MSG);
+    } finally {
+      try {
+        video.pause();
+        video.removeAttribute("src");
+        video.load();
+      } catch (_e) {}
+      URL.revokeObjectURL(url);
+    }
   }
 
   /**
@@ -117,7 +389,7 @@
   }
 
   /**
-   * 全色域自适应表图边缘吸色（采样外圈 1~2px 像素），与 Python ImagePreprocessor.detect_auto_bg_color 1:1 一致：
+   * 全色域自适应表层边缘吸色（采样外圈 1~2px 像素），与 Python ImagePreprocessor.detect_auto_bg_color 1:1 一致：
    *   - 透明像素（Alpha < 200）占比 >= 60% → 返回透明底 { r:0, g:0, b:0, a:0 }
    *   - 否则 16 阶量化定位主色桶种子，在 RGB 容差（单通道 <= 24 且欧氏距离 <= 32）内聚类：
    *     若主色簇占全部边缘像素 >= 65%，返回平均 RGB 作为精确画布填充色 { r, g, b, a:255 }
@@ -242,7 +514,7 @@
   };
 
   /**
-   * 1:1 复刻 Python ImagePreprocessor.align_cover_to_hidden 的对齐策略（含全色域自动边缘吸色，以里图尺寸为基准）。
+   * 1:1 复刻 Python ImagePreprocessor.align_cover_to_hidden 的对齐策略（含全色域自动边缘吸色，以里层尺寸为基准）。
    * 尺寸完全一致时直接返回原无损 RGBA 拷贝；尺寸不一致时使用高质量平滑缩放 Canvas。
    */
   function alignCoverRgbaToTarget(coverDecoded, targetW, targetH, resizeMode) {
@@ -307,7 +579,7 @@
     return new Uint8Array(outData.data.buffer);
   }
 
-  // ---- v1.5.2 表图提示水印图层渲染器（与桌面版 CoverHintRenderer 视觉与缩放公式 1:1 保持一致） ----
+  // ---- v1.5.2 表层提示水印图层渲染器（与桌面版 CoverHintRenderer 视觉与缩放公式 1:1 保持一致） ----
   const COVER_HINT_FONT_FAMILY =
     '"Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Hiragino Sans GB", "SimHei", sans-serif';
   const COVER_HINT_FONT_SIZE_MIN = 16;
@@ -387,8 +659,8 @@
   }
 
   /**
-   * 仅在透明叠加层 Canvas 上绘制高不透明度白色圆角胶囊与多行描边文字，再无损 Porter-Duff OVER 合成至表图 RGBA 副本；
-   * 胶囊区域外的表图像素保持 100% 比特无损，且绝不影响里图与去伪装。
+   * 仅在透明叠加层 Canvas 上绘制高不透明度白色圆角胶囊与多行描边文字，再无损 Porter-Duff OVER 合成至表层 RGBA 副本；
+   * 胶囊区域外的表层像素保持 100% 比特无损，且绝不影响里层与去伪装。
    */
   function applyCoverHintWatermarkOnRgba(coverRgba, width, height, hintOptions) {
     if (!hintOptions || !hintOptions.enabled) {
@@ -455,7 +727,7 @@
       boxY = Math.max(2, Math.min(marginY, height - capsuleH - 2));
     }
 
-    // 1. 绘制高不透明度白色圆角胶囊底板 + 细微浅灰深色描边（防止在纯白表图上融为一体）
+    // 1. 绘制高不透明度白色圆角胶囊底板 + 细微浅灰深色描边（防止在纯白表层上融为一体）
     drawRoundedRectPath(ctx, boxX, boxY, capsuleW, capsuleH, radius);
     ctx.fillStyle = "rgba(255, 255, 255, 0.92)";
     ctx.fill();
@@ -483,7 +755,7 @@
       curY += lh + layout.lineGap;
     }
 
-    // 3. 将透明叠加层通过精确 Porter-Duff OVER 合成到表图 RGBA 副本上
+    // 3. 将透明叠加层通过精确 Porter-Duff OVER 合成到表层 RGBA 副本上
     const ov = ctx.getImageData(0, 0, width, height).data;
     const out = new Uint8Array(coverRgba);
     const total = out.length;
@@ -677,23 +949,63 @@
         "self.onmessage = function(ev) {",
         "  var msg = ev.data;",
         "  try {",
-        "    if (msg.cmd === 'cloak') {",
-        "      var res = self.APNGCloak.ApngEngine.composeFromRgba({",
+        "    if (msg.cmd === 'cloak' || msg.cmd === 'cloakFlash') {",
+        "      var fn = msg.cmd === 'cloakFlash' ? self.APNGCloak.ApngEngine.composeFlashFromRgba : self.APNGCloak.ApngEngine.composeFromRgba;",
+        "      var res = fn({",
         "        width: msg.width,",
         "        height: msg.height,",
         "        coverRgba: new Uint8Array(msg.coverBuffer),",
         "        hiddenRgba: new Uint8Array(msg.hiddenBuffer),",
         "        protection: msg.protection,",
+        "        flashDurationMs: msg.flashDurationMs,",
         "        suggestedName: msg.suggestedName",
         "      });",
+        "      var xfer = [res.apngBytes.buffer];",
+        "      if (res.coverPngBytes) xfer.push(res.coverPngBytes.buffer);",
+        "      if (res.hiddenPngBytes) xfer.push(res.hiddenPngBytes.buffer);",
         "      self.postMessage({ id: msg.id, ok: true, result: {",
         "        apngBuffer: res.apngBytes.buffer,",
         "        coverPngBuffer: res.coverPngBytes ? res.coverPngBytes.buffer : null,",
         "        hiddenPngBuffer: res.hiddenPngBytes ? res.hiddenPngBytes.buffer : null,",
         "        width: res.width,",
         "        height: res.height,",
+        "        numFrames: res.numFrames || 2,",
+        "        numPlays: res.numPlays || 0,",
+        "        flashDurationMs: res.flashDurationMs || 0,",
+        "        isFlash: Boolean(res.isFlash),",
         "        suggestedName: res.suggestedName",
-        "      }}, [res.apngBytes.buffer].concat(res.coverPngBytes ? [res.coverPngBytes.buffer] : []).concat(res.hiddenPngBytes ? [res.hiddenPngBytes.buffer] : []));",
+        "      }}, xfer);",
+        "    } else if (msg.cmd === 'cloakAnimated') {",
+        "      var hFrames = [];",
+        "      for (var fi = 0; fi < msg.frameBuffers.length; fi++) {",
+        "        hFrames.push({ rgba: new Uint8Array(msg.frameBuffers[fi]), delayMs: msg.frameDelays[fi] });",
+        "      }",
+        "      var ares = self.APNGCloak.ApngEngine.composeAnimatedFromRgba({",
+        "        width: msg.width,",
+        "        height: msg.height,",
+        "        coverRgba: new Uint8Array(msg.coverBuffer),",
+        "        hiddenFrames: hFrames,",
+        "        protection: msg.protection,",
+        "        quantize256: Boolean(msg.quantize256),",
+        "        suggestedName: msg.suggestedName,",
+        "        onProgress: function (done, total) {",
+        "          self.postMessage({ id: msg.id, progress: true, done: done, total: total });",
+        "        }",
+        "      });",
+        "      var axfer = [ares.apngBytes.buffer];",
+        "      if (ares.coverPngBytes) axfer.push(ares.coverPngBytes.buffer);",
+        "      self.postMessage({ id: msg.id, ok: true, result: {",
+        "        apngBuffer: ares.apngBytes.buffer,",
+        "        coverPngBuffer: ares.coverPngBytes ? ares.coverPngBytes.buffer : null,",
+        "        width: ares.width,",
+        "        height: ares.height,",
+        "        numFrames: ares.numFrames,",
+        "        numPlays: ares.numPlays,",
+        "        totalDurationMs: ares.totalDurationMs,",
+        "        isAnimated: true,",
+        "        quantized256: Boolean(ares.quantized256),",
+        "        suggestedName: ares.suggestedName",
+        "      }}, axfer);",
         "    } else if (msg.cmd === 'uncloak') {",
         "      var ures = self.APNGCloak.ApngEngine.uncloakBytes(new Uint8Array(msg.rawBuffer), msg.sourceFilename);",
         "      self.postMessage({ id: msg.id, ok: true, result: {",
@@ -702,7 +1014,10 @@
         "        hiddenBuffer: ures.hiddenBytes.buffer,",
         "        coverSize: ures.coverSize,",
         "        hiddenSize: ures.hiddenSize,",
-        "        frameCount: ures.frameCount",
+        "        frameCount: ures.frameCount,",
+        "        hiddenFrameCount: ures.hiddenFrameCount || 1,",
+        "        isFlash: Boolean(ures.isFlash),",
+        "        isAnimatedHidden: Boolean(ures.isAnimatedHidden)",
         "      }}, [ures.coverBytes.buffer, ures.hiddenBytes.buffer]);",
         "    }",
         "  } catch (err) {",
@@ -770,6 +1085,12 @@
           const data = ev.data;
           const entry = pending.get(data.id);
           if (!entry) return;
+          if (data.progress) {
+            if (typeof entry.onProgress === "function") {
+              entry.onProgress(data.done, data.total);
+            }
+            return;
+          }
           pending.delete(data.id);
           if (data.ok) {
             entry.resolve(data.result);
@@ -861,6 +1182,144 @@
       });
     }
 
+    async function runCloakFlash(params) {
+      const w = ensureWorker();
+      if (!w) {
+        await yieldToUI();
+        return ApngEngine.composeFlashFromRgba(params);
+      }
+      const coverCopy = new Uint8Array(params.coverRgba);
+      const hiddenCopy = new Uint8Array(params.hiddenRgba);
+
+      return new Promise(function (resolve, reject) {
+        const id = nextId++;
+        pending.set(id, {
+          resolve: function (res) {
+            resolve({
+              apngBytes: new Uint8Array(res.apngBuffer),
+              coverPngBytes: res.coverPngBuffer ? new Uint8Array(res.coverPngBuffer) : null,
+              hiddenPngBytes: res.hiddenPngBuffer ? new Uint8Array(res.hiddenPngBuffer) : null,
+              width: res.width,
+              height: res.height,
+              numFrames: res.numFrames || 2,
+              numPlays: res.numPlays || 1,
+              flashDurationMs: res.flashDurationMs || params.flashDurationMs,
+              isFlash: true,
+              suggestedName: res.suggestedName,
+            });
+          },
+          reject: reject,
+          onFallback: function () {
+            yieldToUI()
+              .then(function () {
+                resolve(ApngEngine.composeFlashFromRgba(params));
+              })
+              .catch(reject);
+          },
+        });
+
+        try {
+          w.postMessage(
+            {
+              id: id,
+              cmd: "cloakFlash",
+              width: params.width,
+              height: params.height,
+              coverBuffer: coverCopy.buffer,
+              hiddenBuffer: hiddenCopy.buffer,
+              protection: params.protection,
+              flashDurationMs: params.flashDurationMs,
+              suggestedName: params.suggestedName,
+            },
+            [coverCopy.buffer, hiddenCopy.buffer]
+          );
+        } catch (_err) {
+          pending.delete(id);
+          workerFailed = true;
+          yieldToUI()
+            .then(function () {
+              resolve(ApngEngine.composeFlashFromRgba(params));
+            })
+            .catch(reject);
+        }
+      });
+    }
+
+    async function runCloakAnimated(params) {
+      const w = ensureWorker();
+      if (!w) {
+        await yieldToUI();
+        return ApngEngine.composeAnimatedFromRgba(params);
+      }
+
+      const coverCopy = new Uint8Array(params.coverRgba);
+      const frameBuffers = [];
+      const frameDelays = [];
+      const transferList = [coverCopy.buffer];
+      for (let i = 0; i < params.hiddenFrames.length; i++) {
+        const copy = new Uint8Array(params.hiddenFrames[i].rgba);
+        frameBuffers.push(copy.buffer);
+        frameDelays.push(params.hiddenFrames[i].delayMs);
+        transferList.push(copy.buffer);
+      }
+
+      return new Promise(function (resolve, reject) {
+        const id = nextId++;
+        pending.set(id, {
+          onProgress: params.onProgress,
+          resolve: function (res) {
+            resolve({
+              apngBytes: new Uint8Array(res.apngBuffer),
+              coverPngBytes: res.coverPngBuffer ? new Uint8Array(res.coverPngBuffer) : null,
+              hiddenPngBytes: null,
+              width: res.width,
+              height: res.height,
+              numFrames: res.numFrames,
+              numPlays: res.numPlays,
+              totalDurationMs: res.totalDurationMs,
+              isAnimated: true,
+              quantized256: Boolean(res.quantized256),
+              suggestedName: res.suggestedName,
+            });
+          },
+          reject: reject,
+          onFallback: function () {
+            yieldToUI()
+              .then(function () {
+                resolve(ApngEngine.composeAnimatedFromRgba(params));
+              })
+              .catch(reject);
+          },
+        });
+
+        try {
+          w.postMessage(
+            {
+              id: id,
+              cmd: "cloakAnimated",
+              width: params.width,
+              height: params.height,
+              coverBuffer: coverCopy.buffer,
+              frameBuffers: frameBuffers,
+              frameDelays: frameDelays,
+              protection: params.protection,
+              quantize256: Boolean(params.quantize256),
+              suggestedName: params.suggestedName,
+            },
+            transferList
+          );
+        } catch (_err) {
+          pending.delete(id);
+          workerFailed = true;
+          yieldToUI()
+            .then(function () {
+              resolve(ApngEngine.composeAnimatedFromRgba(params));
+            })
+            .catch(reject);
+        }
+      });
+    }
+
     async function runUncloak(rawBytes, sourceFilename) {
       const w = ensureWorker();
       if (!w) {
@@ -881,6 +1340,9 @@
               coverSize: res.coverSize,
               hiddenSize: res.hiddenSize,
               frameCount: res.frameCount,
+              hiddenFrameCount: res.hiddenFrameCount || 1,
+              isFlash: Boolean(res.isFlash),
+              isAnimatedHidden: Boolean(res.isAnimatedHidden),
             });
           },
           reject: reject,
@@ -917,6 +1379,8 @@
 
     return {
       runCloak: runCloak,
+      runCloakFlash: runCloakFlash,
+      runCloakAnimated: runCloakAnimated,
       runUncloak: runUncloak,
     };
   }
@@ -1004,6 +1468,20 @@
       }
     }
 
+    function setBlobPreview(blob, displayName, w, h, extraTag) {
+      revokeCurrent();
+      const url = URL.createObjectURL(blob);
+      currentUrl = url;
+      imgEl.onload = null;
+      imgEl.onerror = null;
+      imgEl.src = url;
+      boxEl.classList.add("has-image");
+      let text = (displayName || "media") + (w && h ? "  (" + w + "×" + h + ")" : "");
+      if (extraTag) text += " · " + extraTag;
+      captionEl.textContent = text;
+      captionEl.classList.add("visible");
+    }
+
     function clear() {
       revokeCurrent();
       imgEl.removeAttribute("src");
@@ -1016,6 +1494,7 @@
     return {
       el: boxEl,
       setFilePreview: setFilePreview,
+      setBlobPreview: setBlobPreview,
       setFolderBatchPreview: setFolderBatchPreview,
       setDefaultPlaceholder: setDefaultPlaceholder,
       clear: clear,
@@ -1031,7 +1510,9 @@
     let currentUrl = null;
     let coverPreviewUrl = null;
     let hiddenPreviewUrl = null;
+    let hiddenPreviewBytes = null;
     let activeFrame = "cover";
+    let resultMeta = { isFlash: false, isAnimated: false };
     let rawBytes = null;
     let suggestedName = "output.png";
 
@@ -1084,16 +1565,21 @@
       captionEl.classList.add("visible");
     }
 
-    function setResultWithFrames(apngBytes, coverBytes, hiddenBytes, filename, caption) {
+    function setResultWithFrames(apngBytes, coverBytes, hiddenBytes, filename, caption, meta) {
       revokeAllUrls();
       rawBytes = apngBytes;
       suggestedName = filename || "output.png";
       activeFrame = "cover";
+      resultMeta = {
+        isFlash: Boolean(meta && meta.isFlash),
+        isAnimated: Boolean(meta && meta.isAnimated),
+      };
 
       const coverSrcBytes = coverBytes || apngBytes;
-      const hiddenSrcBytes = hiddenBytes || apngBytes;
+      hiddenPreviewBytes =
+        resultMeta.isFlash || resultMeta.isAnimated ? apngBytes : hiddenBytes || apngBytes;
       coverPreviewUrl = URL.createObjectURL(new Blob([coverSrcBytes], { type: "image/png" }));
-      hiddenPreviewUrl = URL.createObjectURL(new Blob([hiddenSrcBytes], { type: "image/png" }));
+      hiddenPreviewUrl = URL.createObjectURL(new Blob([hiddenPreviewBytes], { type: "image/png" }));
 
       imgEl.src = coverPreviewUrl;
       boxEl.classList.add("has-image", "has-result");
@@ -1101,15 +1587,38 @@
       captionEl.classList.add("visible");
     }
 
+    function refreshHiddenPreviewUrl() {
+      if (!hiddenPreviewBytes) return;
+      if (hiddenPreviewUrl) {
+        URL.revokeObjectURL(hiddenPreviewUrl);
+      }
+      hiddenPreviewUrl = URL.createObjectURL(
+        new Blob([hiddenPreviewBytes], { type: "image/png" })
+      );
+    }
+
     function setPreviewFrame(frame) {
       if (!rawBytes || !coverPreviewUrl || !hiddenPreviewUrl) return;
       activeFrame = frame === "hidden" ? "hidden" : "cover";
+      if (activeFrame === "hidden" && resultMeta.isFlash) {
+        // 限时闪照 num_plays=1：每次切到里层或重播时刷新 Blob URL，确保从第 1 帧重新播放
+        refreshHiddenPreviewUrl();
+      }
       imgEl.src = activeFrame === "hidden" ? hiddenPreviewUrl : coverPreviewUrl;
+    }
+
+    function replayHidden() {
+      if (!rawBytes || !hiddenPreviewBytes) return;
+      activeFrame = "hidden";
+      refreshHiddenPreviewUrl();
+      imgEl.src = hiddenPreviewUrl;
     }
 
     function clear(customPlaceholder) {
       revokeAllUrls();
       rawBytes = null;
+      hiddenPreviewBytes = null;
+      resultMeta = { isFlash: false, isAnimated: false };
       suggestedName = "output.png";
       activeFrame = "cover";
       imgEl.removeAttribute("src");
@@ -1131,8 +1640,12 @@
       setResultBytes: setResultBytes,
       setResultWithFrames: setResultWithFrames,
       setPreviewFrame: setPreviewFrame,
+      replayHidden: replayHidden,
       getPreviewFrame: function () {
         return activeFrame;
+      },
+      isFlashResult: function () {
+        return Boolean(rawBytes && resultMeta.isFlash);
       },
       clear: clear,
       hasResult: function () {
@@ -1648,6 +2161,37 @@
     const statsTracker = createStatsTracker();
     statsTracker.init();
 
+    // 顶部「更新日志」轻量弹窗
+    const openChangelogBtn = document.getElementById("openChangelogBtn");
+    const changelogModal = document.getElementById("changelogModal");
+    const closeChangelogBtn = document.getElementById("closeChangelogBtn");
+
+    function setChangelogModalOpen(open) {
+      if (!changelogModal) return;
+      changelogModal.classList.toggle("is-hidden", !open);
+    }
+
+    if (openChangelogBtn && changelogModal) {
+      openChangelogBtn.addEventListener("click", function () {
+        setChangelogModalOpen(true);
+      });
+      changelogModal.addEventListener("click", function (ev) {
+        if (ev.target === changelogModal) {
+          setChangelogModalOpen(false);
+        }
+      });
+    }
+    if (closeChangelogBtn) {
+      closeChangelogBtn.addEventListener("click", function () {
+        setChangelogModalOpen(false);
+      });
+    }
+    document.addEventListener("keydown", function (ev) {
+      if (ev.key === "Escape" && changelogModal && !changelogModal.classList.contains("is-hidden")) {
+        setChangelogModalOpen(false);
+      }
+    });
+
     // 右上角 QQ 联系胶囊一键复制（支持安全上下文 clipboard API 与离线/移动端 execCommand 兜底）
     const copyQqBtn = document.getElementById("copyQqBtn");
     const copyQqText = document.getElementById("copyQqText");
@@ -1715,6 +2259,7 @@
     const stickerPresetCount = document.getElementById("stickerPresetCount");
     const stickerPresetTrack = document.getElementById("stickerPresetTrack");
     const cloakPreviewToggle = document.getElementById("cloakPreviewToggle");
+    const replayCloakBtn = document.getElementById("replayCloakBtn");
     const previewCoverFrameBtn = document.getElementById("previewCoverFrameBtn");
     const previewHiddenFrameBtn = document.getElementById("previewHiddenFrameBtn");
 
@@ -1737,6 +2282,7 @@
       coverLoadToken: 0,
       hiddenSingleFile: null,
       hiddenDecoded: null,
+      hiddenMedia: null, // null | { kind: "gif"|"apng"|"video", file, width, height, frameCount?, durationSec?, decodedFrames?, firstFrameDecoded, previewBlob? }
       hiddenLoadToken: 0,
       hiddenBatchFiles: [],
       hiddenBatchFolderName: "",
@@ -1761,6 +2307,7 @@
     function syncCloakPreviewToggle(frame) {
       const hasRes = cloakResultBox.hasResult();
       const activeFrame = frame || cloakResultBox.getPreviewFrame();
+      const isFlashRes = cloakResultBox.isFlashResult();
       if (cloakPreviewToggle) {
         cloakPreviewToggle.classList.toggle("is-disabled", !hasRes);
       }
@@ -1771,6 +2318,10 @@
       if (previewHiddenFrameBtn) {
         previewHiddenFrameBtn.disabled = !hasRes;
         previewHiddenFrameBtn.classList.toggle("is-active", activeFrame === "hidden");
+      }
+      if (replayCloakBtn) {
+        replayCloakBtn.classList.toggle("is-hidden", !isFlashRes);
+        replayCloakBtn.disabled = cloakState.isBusy || !isFlashRes;
       }
     }
 
@@ -1785,6 +2336,13 @@
       previewHiddenFrameBtn.addEventListener("click", function () {
         if (!cloakResultBox.hasResult()) return;
         cloakResultBox.setPreviewFrame("hidden");
+        syncCloakPreviewToggle("hidden");
+      });
+    }
+    if (replayCloakBtn) {
+      replayCloakBtn.addEventListener("click", function () {
+        if (!cloakResultBox.isFlashResult() || cloakState.isBusy) return;
+        cloakResultBox.replayHidden();
         syncCloakPreviewToggle("hidden");
       });
     }
@@ -1806,9 +2364,32 @@
     const protectionSummaryEl = document.getElementById("protectionSummary");
     const protectionToggleBtn = document.getElementById("protectionToggleBtn");
     const protectionBody = document.getElementById("protectionBody");
+    const protectionMutexNote = document.getElementById("protectionMutexNote");
     const noiseLevelSelect = document.getElementById("noiseLevelSelect");
     const phashPerturbCheck = document.getElementById("phashPerturbCheck");
     const hashPerturbCheck = document.getElementById("hashPerturbCheck");
+
+    const animParamsCard = document.getElementById("animParamsCard");
+    const animParamsTitle = document.getElementById("animParamsTitle");
+    const animParamsMeta = document.getElementById("animParamsMeta");
+    const animMaxEdgeSelect = document.getElementById("animMaxEdgeSelect");
+    const animMaxFpsSelect = document.getElementById("animMaxFpsSelect");
+    const videoTrimRow = document.getElementById("videoTrimRow");
+    const videoStartSecInput = document.getElementById("videoStartSecInput");
+    const videoDurationSecInput = document.getElementById("videoDurationSecInput");
+    const videoSpeedSelect = document.getElementById("videoSpeedSelect");
+    const videoTotalDurationNote = document.getElementById("videoTotalDurationNote");
+    const videoDurationWarn = document.getElementById("videoDurationWarn");
+    const animQuantize256Check = document.getElementById("animQuantize256Check");
+
+    const flashPhotoCheck = document.getElementById("flashPhotoCheck");
+    const flashPhotoSummaryEl = document.getElementById("flashPhotoSummary");
+    const flashPhotoToggleBtn = document.getElementById("flashPhotoToggleBtn");
+    const flashPhotoBody = document.getElementById("flashPhotoBody");
+    const flashDurationInput = document.getElementById("flashDurationInput");
+    const flashMutexNote = document.getElementById("flashMutexNote");
+    const flashPresetBtns = Array.from(document.querySelectorAll(".btn-flash-preset"));
+
     const batchExportDirDisplay = document.getElementById("batchExportDirDisplay");
     const chooseBatchExportDirBtn = document.getElementById("chooseBatchExportDirBtn");
     const clearBatchExportDirBtn = document.getElementById("clearBatchExportDirBtn");
@@ -1875,8 +2456,16 @@
       updateCoverHintSummary();
     }
 
+    let savedProtectionMasterChecked = protectionMasterCheck ? protectionMasterCheck.checked : true;
+    let wasProtectionBlockedByAnim = false;
+
     function updateProtectionSummary() {
       if (!protectionSummaryEl) return;
+      if (isAnimatedHidden()) {
+        protectionSummaryEl.textContent = "动态里层已禁用";
+        protectionSummaryEl.classList.add("is-off");
+        return;
+      }
       if (!protectionMasterCheck.checked) {
         protectionSummaryEl.textContent = "已关闭";
         protectionSummaryEl.classList.add("is-off");
@@ -1904,11 +2493,167 @@
     }
 
     function syncProtectionControls() {
-      const protActive = Boolean(protectionMasterCheck.checked && !cloakState.isBusy);
+      const blockedByAnim = isAnimatedHidden();
+      if (blockedByAnim) {
+        if (!wasProtectionBlockedByAnim) {
+          savedProtectionMasterChecked = protectionMasterCheck.checked;
+          wasProtectionBlockedByAnim = true;
+        }
+        protectionMasterCheck.checked = false;
+      } else if (wasProtectionBlockedByAnim) {
+        wasProtectionBlockedByAnim = false;
+        protectionMasterCheck.checked = savedProtectionMasterChecked;
+      }
+
+      protectionMasterCheck.disabled = cloakState.isBusy || blockedByAnim;
+      const protActive = Boolean(
+        protectionMasterCheck.checked && !blockedByAnim && !cloakState.isBusy
+      );
       noiseLevelSelect.disabled = !protActive;
       phashPerturbCheck.disabled = !protActive || cloakState.mode === "sticker";
       hashPerturbCheck.disabled = !protActive;
+      if (protectionMutexNote) {
+        protectionMutexNote.classList.toggle("is-hidden", !blockedByAnim);
+      }
       updateProtectionSummary();
+    }
+
+    function isAnimatedHidden() {
+      return Boolean(cloakState.hiddenMedia);
+    }
+
+    function clampFlashDurationMs(val) {
+      const n = Math.round(Number(val));
+      if (!Number.isFinite(n)) return 500;
+      return Math.max(100, Math.min(10000, n));
+    }
+
+    function updateFlashPresetActive(ms) {
+      for (let i = 0; i < flashPresetBtns.length; i++) {
+        const btn = flashPresetBtns[i];
+        const presetVal = Number(btn.getAttribute("data-flash-ms"));
+        btn.classList.toggle("is-active", presetVal === ms);
+      }
+    }
+
+    function syncFlashPhotoControls() {
+      if (!flashPhotoCheck) return;
+      const blockedByAnim = isAnimatedHidden();
+      if (blockedByAnim && flashPhotoCheck.checked) {
+        flashPhotoCheck.checked = false;
+      }
+      flashPhotoCheck.disabled = cloakState.isBusy || blockedByAnim;
+      const flashActive = Boolean(flashPhotoCheck.checked && !blockedByAnim && !cloakState.isBusy);
+      if (flashDurationInput) {
+        flashDurationInput.disabled = !flashActive;
+      }
+      for (let i = 0; i < flashPresetBtns.length; i++) {
+        flashPresetBtns[i].disabled = !flashActive;
+      }
+      if (flashMutexNote) {
+        flashMutexNote.classList.toggle("is-hidden", !blockedByAnim);
+      }
+      if (flashPhotoSummaryEl) {
+        if (blockedByAnim) {
+          flashPhotoSummaryEl.textContent = "动图/视频不可用";
+          flashPhotoSummaryEl.classList.add("is-off");
+        } else if (!flashPhotoCheck.checked) {
+          flashPhotoSummaryEl.textContent = "已关闭";
+          flashPhotoSummaryEl.classList.add("is-off");
+        } else {
+          const ms = clampFlashDurationMs(flashDurationInput ? flashDurationInput.value : 500);
+          flashPhotoSummaryEl.textContent = ms + " ms";
+          flashPhotoSummaryEl.classList.remove("is-off");
+          updateFlashPresetActive(ms);
+        }
+      }
+    }
+
+    function applyDefaultAnimParamsForMedia(media) {
+      if (!media) return;
+      if (media.kind === "video") {
+        if (animMaxEdgeSelect) animMaxEdgeSelect.value = "480";
+        if (animMaxFpsSelect) animMaxFpsSelect.value = "10";
+        if (videoStartSecInput) videoStartSecInput.value = "0";
+        if (videoSpeedSelect) videoSpeedSelect.value = "1";
+        if (videoDurationSecInput) {
+          const defDur = Math.min(3, Math.max(0.5, Math.round(media.durationSec * 10) / 10));
+          videoDurationSecInput.value = String(defDur);
+        }
+      } else {
+        if (animMaxEdgeSelect) animMaxEdgeSelect.value = "720";
+        if (animMaxFpsSelect) animMaxFpsSelect.value = "12";
+      }
+    }
+
+    function updateVideoDurationWarning() {
+      if (!videoDurationWarn) return;
+      const media = cloakState.hiddenMedia;
+      if (!media || media.kind !== "video") {
+        videoDurationWarn.textContent = "";
+        videoDurationWarn.classList.add("is-hidden");
+        return;
+      }
+      const startSec = Math.max(0, Number(videoStartSecInput ? videoStartSecInput.value : 0) || 0);
+      const reqDur = Math.max(0.5, Number(videoDurationSecInput ? videoDurationSecInput.value : 3) || 3);
+      const effDur = Math.min(reqDur, Math.max(0.1, media.durationSec - startSec));
+      const speed = Math.max(0.25, Number(videoSpeedSelect ? videoSpeedSelect.value : 1) || 1);
+      const rawFps = animMaxFpsSelect ? Number(animMaxFpsSelect.value) || 0 : 10;
+      const fps = rawFps > 0 ? rawFps : 12;
+      const estFrames = Math.max(2, Math.floor(effDur / (speed / fps)) + 1);
+      if (effDur > 15 || estFrames > 150) {
+        videoDurationWarn.textContent =
+          "体积提醒：预计截取约 " +
+          estFrames +
+          " 帧（" +
+          effDur.toFixed(1) +
+          "s @ " +
+          speed +
+          "x），输出体积可能偏大，建议配合调小边长、提高倍速或开启「极限压缩（256色）」。";
+        videoDurationWarn.classList.remove("is-hidden");
+      } else {
+        videoDurationWarn.textContent = "";
+        videoDurationWarn.classList.add("is-hidden");
+      }
+    }
+
+    function syncAnimParamsControls() {
+      if (!animParamsCard) return;
+      const media = cloakState.hiddenMedia;
+      if (!media) {
+        animParamsCard.classList.add("is-hidden");
+        updateVideoDurationWarning();
+        return;
+      }
+      animParamsCard.classList.remove("is-hidden");
+      if (animParamsTitle) {
+        animParamsTitle.textContent =
+          media.kind === "video"
+            ? "视频抽帧参数"
+            : media.kind === "gif"
+              ? "GIF 动图参数"
+              : "APNG 动图参数";
+      }
+      if (animParamsMeta) {
+        animParamsMeta.textContent =
+          media.kind === "video"
+            ? media.width + "×" + media.height + " · " + media.durationSec.toFixed(1) + "s"
+            : media.width + "×" + media.height + " · " + media.frameCount + " 帧";
+      }
+      if (videoTrimRow) {
+        videoTrimRow.classList.toggle("is-hidden", media.kind !== "video");
+      }
+      if (videoTotalDurationNote) {
+        videoTotalDurationNote.textContent =
+          media.kind === "video" ? "视频总长 " + media.durationSec.toFixed(1) + "s" : "";
+      }
+      if (animMaxEdgeSelect) animMaxEdgeSelect.disabled = cloakState.isBusy;
+      if (animMaxFpsSelect) animMaxFpsSelect.disabled = cloakState.isBusy;
+      if (videoStartSecInput) videoStartSecInput.disabled = cloakState.isBusy;
+      if (videoDurationSecInput) videoDurationSecInput.disabled = cloakState.isBusy;
+      if (videoSpeedSelect) videoSpeedSelect.disabled = cloakState.isBusy;
+      if (animQuantize256Check) animQuantize256Check.disabled = cloakState.isBusy;
+      updateVideoDurationWarning();
     }
 
     // ---- 贴图伪装实时编辑画布实例、白边调节与全屏专注模式（DOM Portal 防移动端露底） ----
@@ -2331,7 +3076,7 @@
                       setCloakStatus("已精准投放贴图：" + entry.name, "info");
                     } else {
                       setCloakStatus(
-                        "已选贴图「" + entry.name + "」，请先导入里图。",
+                        "已选贴图「" + entry.name + "」，请先导入里层。",
                         "info"
                       );
                     }
@@ -2343,7 +3088,7 @@
                     setCloakStatus("已添加贴图：" + entry.name, "info");
                   } else {
                     setCloakStatus(
-                      "已选贴图「" + entry.name + "」，请先导入里图。",
+                      "已选贴图「" + entry.name + "」，请先导入里层。",
                       "info"
                     );
                   }
@@ -2405,7 +3150,7 @@
           if (placed) {
             setCloakStatus("已新增自定义贴图：" + file.name, "info");
           } else {
-            setCloakStatus("已选贴图「" + file.name + "」，请先导入里图。", "info");
+            setCloakStatus("已选贴图「" + file.name + "」，请先导入里层。", "info");
           }
         }
         syncStickerToolbarState();
@@ -2420,7 +3165,46 @@
       }
     }
 
+    function refreshHiddenInputBoxPreview() {
+      const file = cloakState.hiddenSingleFile;
+      if (!file) return;
+      const media = cloakState.hiddenMedia;
+      if (media && media.file === file) {
+        if (media.kind === "video" && media.previewBlob) {
+          hiddenBox.setBlobPreview(
+            media.previewBlob,
+            file.name,
+            media.width,
+            media.height,
+            "短视频 " + media.durationSec.toFixed(1) + "s"
+          );
+          return;
+        }
+        if (media.kind === "gif") {
+          hiddenBox.setFilePreview(file, "GIF 动图 · " + media.frameCount + " 帧");
+          return;
+        }
+        if (media.kind === "apng") {
+          hiddenBox.setFilePreview(file, "APNG 动图 · " + media.frameCount + " 帧");
+          return;
+        }
+      }
+      hiddenBox.setFilePreview(file, cloakState.mode === "sticker" ? "里层" : "单图模式");
+    }
+
     async function decodeAndFeedHiddenForEditor(file) {
+      if (
+        cloakState.hiddenMedia &&
+        cloakState.hiddenMedia.file === file &&
+        cloakState.hiddenMedia.firstFrameDecoded
+      ) {
+        cloakState.hiddenDecoded = cloakState.hiddenMedia.firstFrameDecoded;
+        if (stickerEditor) {
+          stickerEditor.setBaseDecoded(cloakState.hiddenDecoded);
+        }
+        syncStickerToolbarState();
+        return cloakState.hiddenDecoded;
+      }
       const token = ++cloakState.hiddenLoadToken;
       try {
         const decoded = await decodeFileToRgba(file);
@@ -2436,9 +3220,222 @@
           cloakState.hiddenDecoded = null;
           if (stickerEditor) stickerEditor.setBaseDecoded(null);
           syncStickerToolbarState();
-          setCloakStatus("里图解码失败：" + (err && err.message ? err.message : err), "error");
+          setCloakStatus("里层解码失败：" + (err && err.message ? err.message : err), "error");
         }
         return null;
+      }
+    }
+
+    async function loadSingleHiddenMedia(file) {
+      const token = ++cloakState.hiddenLoadToken;
+      cloakState.hiddenSingleFile = file;
+      cloakState.hiddenDecoded = null;
+      cloakState.hiddenMedia = null;
+      cloakState.hiddenBatchFiles = [];
+      cloakState.hiddenBatchFolderName = "";
+      syncAnimParamsControls();
+      syncFlashPhotoControls();
+      syncProtectionControls();
+
+      // 1. 常见视频格式（MP4 / MOV / WebM / M4V / MKV / AVI / OGV 等）
+      if (isSupportedVideoFile(file)) {
+        setCloakStatus("正在解析视频首帧：" + file.name + " ...", "info");
+        try {
+          const probe = await probeVideoAndExtractFrame(file, 0);
+          if (token !== cloakState.hiddenLoadToken || cloakState.hiddenSingleFile !== file) {
+            return;
+          }
+          const media = {
+            kind: "video",
+            file: file,
+            width: probe.width,
+            height: probe.height,
+            durationSec: probe.durationSec,
+            firstFrameDecoded: probe.firstFrameDecoded,
+            previewBlob: probe.previewBlob,
+          };
+          cloakState.hiddenMedia = media;
+          cloakState.hiddenDecoded = probe.firstFrameDecoded;
+          applyDefaultAnimParamsForMedia(media);
+          refreshHiddenInputBoxPreview();
+          syncAnimParamsControls();
+          syncFlashPhotoControls();
+          syncProtectionControls();
+          if (cloakState.mode === "sticker" && stickerEditor) {
+            stickerEditor.setBaseDecoded(probe.firstFrameDecoded);
+            syncStickerToolbarState();
+          }
+          setCloakStatus(
+            "已加载视频里层：" +
+              file.name +
+              "（" +
+              probe.width +
+              "×" +
+              probe.height +
+              " · " +
+              probe.durationSec.toFixed(1) +
+              "s），默认抽帧 480px / 10 fps。",
+            "info"
+          );
+        } catch (err) {
+          if (token !== cloakState.hiddenLoadToken) return;
+          cloakState.hiddenSingleFile = null;
+          cloakState.hiddenDecoded = null;
+          cloakState.hiddenMedia = null;
+          hiddenBox.clear();
+          if (stickerEditor) stickerEditor.setBaseDecoded(null);
+          syncStickerToolbarState();
+          syncAnimParamsControls();
+          syncFlashPhotoControls();
+          syncProtectionControls();
+          setCloakStatus(
+            err && err.message ? err.message : VIDEO_UNSUPPORTED_CODEC_MSG,
+            "error"
+          );
+        }
+        return;
+      }
+
+      // 2. 检查是否为多帧 GIF 或多帧 APNG
+      try {
+        const raw = new Uint8Array(await file.arrayBuffer());
+        if (token !== cloakState.hiddenLoadToken || cloakState.hiddenSingleFile !== file) {
+          return;
+        }
+
+        if (GifDecoder && GifDecoder.hasGifSignature(raw)) {
+          const info = GifDecoder.inspectGif(raw);
+          if (info && info.isAnimated) {
+            setCloakStatus("正在解析 GIF 动图帧：" + file.name + " ...", "info");
+            await yieldToUI();
+            const decodedGif = GifDecoder.decodeGifFrames(raw);
+            if (token !== cloakState.hiddenLoadToken || cloakState.hiddenSingleFile !== file) {
+              return;
+            }
+            if (decodedGif.frames.length >= 2) {
+              const firstDecoded = {
+                width: decodedGif.width,
+                height: decodedGif.height,
+                data: decodedGif.frames[0].rgba,
+              };
+              const media = {
+                kind: "gif",
+                file: file,
+                width: decodedGif.width,
+                height: decodedGif.height,
+                frameCount: decodedGif.frames.length,
+                decodedFrames: decodedGif.frames,
+                firstFrameDecoded: firstDecoded,
+              };
+              cloakState.hiddenMedia = media;
+              cloakState.hiddenDecoded = firstDecoded;
+              applyDefaultAnimParamsForMedia(media);
+              refreshHiddenInputBoxPreview();
+              syncAnimParamsControls();
+              syncFlashPhotoControls();
+              syncProtectionControls();
+              if (cloakState.mode === "sticker" && stickerEditor) {
+                stickerEditor.setBaseDecoded(firstDecoded);
+                syncStickerToolbarState();
+              }
+              setCloakStatus(
+                "已加载 GIF 动态里层：" +
+                  file.name +
+                  "（" +
+                  decodedGif.width +
+                  "×" +
+                  decodedGif.height +
+                  " · " +
+                  decodedGif.frames.length +
+                  " 帧），默认限制 720px / 12 fps。",
+                "info"
+              );
+              return;
+            }
+          }
+        } else if (PngCodec.hasPngSignature(raw)) {
+          let isAnimApng = false;
+          try {
+            const chunks = PngCodec.parseChunks(raw);
+            for (let ci = 0; ci < chunks.length; ci++) {
+              if (chunks[ci].type === "acTL" && chunks[ci].data.length >= 8) {
+                const nFrames = PngCodec.readU32BE(chunks[ci].data, 0);
+                if (nFrames >= 2) {
+                  isAnimApng = true;
+                }
+                break;
+              }
+            }
+          } catch (_ignoreApngInspect) {}
+
+          if (isAnimApng) {
+            setCloakStatus("正在解析 APNG 动图帧：" + file.name + " ...", "info");
+            await yieldToUI();
+            const decodedApng = ApngEngine.decodeApngFrames(raw);
+            if (token !== cloakState.hiddenLoadToken || cloakState.hiddenSingleFile !== file) {
+              return;
+            }
+            if (decodedApng.frames.length >= 2) {
+              const firstDecoded = {
+                width: decodedApng.width,
+                height: decodedApng.height,
+                data: decodedApng.frames[0].rgba,
+              };
+              const media = {
+                kind: "apng",
+                file: file,
+                width: decodedApng.width,
+                height: decodedApng.height,
+                frameCount: decodedApng.frames.length,
+                decodedFrames: decodedApng.frames,
+                firstFrameDecoded: firstDecoded,
+              };
+              cloakState.hiddenMedia = media;
+              cloakState.hiddenDecoded = firstDecoded;
+              applyDefaultAnimParamsForMedia(media);
+              refreshHiddenInputBoxPreview();
+              syncAnimParamsControls();
+              syncFlashPhotoControls();
+              syncProtectionControls();
+              if (cloakState.mode === "sticker" && stickerEditor) {
+                stickerEditor.setBaseDecoded(firstDecoded);
+                syncStickerToolbarState();
+              }
+              setCloakStatus(
+                "已加载 APNG 动态里层：" +
+                  file.name +
+                  "（" +
+                  decodedApng.width +
+                  "×" +
+                  decodedApng.height +
+                  " · " +
+                  decodedApng.frames.length +
+                  " 帧），默认限制 720px / 12 fps。",
+                "info"
+              );
+              return;
+            }
+          }
+        }
+      } catch (_mediaErr) {
+        // 动图探测异常时退回静态图片解码
+      }
+
+      if (token !== cloakState.hiddenLoadToken || cloakState.hiddenSingleFile !== file) {
+        return;
+      }
+
+      // 3. 常规静态图片
+      syncAnimParamsControls();
+      syncFlashPhotoControls();
+      syncProtectionControls();
+      if (cloakState.mode === "sticker") {
+        hiddenBox.setFilePreview(file, "里层");
+        setCloakStatus("已加载里层：" + file.name, "info");
+        decodeAndFeedHiddenForEditor(file);
+      } else {
+        hiddenBox.setFilePreview(file, "单图模式");
+        setCloakStatus("已加载单张里层：" + file.name, "info");
       }
     }
 
@@ -2450,7 +3447,7 @@
         stickerEditor.setBaseDecoded(cloakState.hiddenDecoded);
       }
 
-      // 若切换模式前在整图模式已导入表图且画布尚无贴纸，则自动将其作为首张贴纸加入画布
+      // 若切换模式前在整图模式已导入表层且画布尚无贴纸，则自动将其作为首张贴纸加入画布
       if (
         cloakState.coverFile &&
         stickerEditor &&
@@ -2532,62 +3529,64 @@
         if (coverPlaceholderTitle) coverPlaceholderTitle.textContent = "贴图";
         coverBox.setDefaultPlaceholder("导入拖入 贴图");
 
-        if (hiddenSectionLabel) hiddenSectionLabel.textContent = "里图";
+        if (hiddenSectionLabel) hiddenSectionLabel.textContent = "里层";
         if (hiddenHelpPopover) {
           hiddenHelpPopover.textContent =
-            "贴图伪装模式下仅支持导入单张里图，合成的新表图与里图尺寸 1:1 保持一致";
+            "贴图伪装模式下仅支持导入单张里层，合成的新表层与里层尺寸 1:1 保持一致";
         }
-        if (hiddenPlaceholderTitle) hiddenPlaceholderTitle.textContent = "里图";
-        hiddenBox.setDefaultPlaceholder("导入拖入 里图");
+        if (hiddenPlaceholderTitle) hiddenPlaceholderTitle.textContent = "里层";
+        hiddenBox.setDefaultPlaceholder("导入拖入 里层");
 
         if (protectionHelpPopover) {
           protectionHelpPopover.textContent =
-            "贴图模式下仅对里图应用 AI 对抗噪点与随机哈希扰动（自动跳过 pHash 微裁切以防查看原图跳动）；取消勾选则跳过全部保护";
+            "贴图模式下仅对里层应用 AI 对抗噪点与随机哈希扰动（自动跳过 pHash 微裁切以防查看原图跳动）；取消勾选则跳过全部保护";
         }
 
         if (!cloakState.hiddenSingleFile && cloakState.hiddenBatchFiles.length > 0) {
           const firstFile = cloakState.hiddenBatchFiles[0];
-          cloakState.hiddenSingleFile = firstFile;
-          cloakState.hiddenDecoded = null;
           cloakState.hiddenBatchFiles = [];
           cloakState.hiddenBatchFolderName = "";
-          hiddenBox.setFilePreview(firstFile, "里图");
+          loadSingleHiddenMedia(firstFile);
         } else if (cloakState.hiddenSingleFile) {
-          hiddenBox.setFilePreview(cloakState.hiddenSingleFile, "里图");
+          refreshHiddenInputBoxPreview();
         }
 
         syncProtectionControls();
+        syncFlashPhotoControls();
+        syncAnimParamsControls();
         ensureStickerEditorSynced();
         setCloakStatus(
-          "已切换至【贴图伪装（高级微调）】模式：导入里图后，可直接拖动或点击预设贴图自由混搭遮挡。",
+          "已切换至【贴图伪装（高级微调）】模式：导入里层后，可直接拖动或点击预设贴图自由混搭遮挡。",
           "info"
         );
       } else {
-        if (coverSectionLabel) coverSectionLabel.textContent = "表图";
+        if (coverSectionLabel) coverSectionLabel.textContent = "表层";
         if (coverHelpPopover) {
           coverHelpPopover.textContent =
-            "请定期更换表图，长期使用同一表图伪装 r18 图会导致使用该表图就发不出";
+            "请定期更换表层，长期使用同一表层伪装 r18 图会导致使用该表层就发不出";
         }
-        if (coverPlaceholderTitle) coverPlaceholderTitle.textContent = "表图";
+        if (coverPlaceholderTitle) coverPlaceholderTitle.textContent = "表层";
         coverBox.setDefaultPlaceholder("导入拖入 图片");
 
-        if (hiddenSectionLabel) hiddenSectionLabel.textContent = "里图";
+        if (hiddenSectionLabel) hiddenSectionLabel.textContent = "里层";
         if (hiddenHelpPopover) {
-          hiddenHelpPopover.textContent = "支持多选图片或直接拖入文件夹批量处理";
+          hiddenHelpPopover.textContent = "支持多选图片、文件夹批量，或直接导入 GIF/APNG 动图与常见视频";
         }
-        if (hiddenPlaceholderTitle) hiddenPlaceholderTitle.textContent = "里图";
-        hiddenBox.setDefaultPlaceholder("支持多选、文件夹导入");
+        if (hiddenPlaceholderTitle) hiddenPlaceholderTitle.textContent = "里层";
+        hiddenBox.setDefaultPlaceholder("支持多选、动图/视频导入");
 
         if (protectionHelpPopover) {
           protectionHelpPopover.textContent =
-            "仅作用于里图与输出哈希（AI 对抗噪点、pHash 扰动、随机哈希扰动），不影响表图清晰度与体积；取消勾选则跳过全部保护";
+            "仅作用于里层与输出哈希（AI 对抗噪点、pHash 扰动、随机哈希扰动），不影响表层清晰度与体积；取消勾选则跳过全部保护";
         }
 
         if (cloakState.hiddenSingleFile) {
-          hiddenBox.setFilePreview(cloakState.hiddenSingleFile, "单图模式");
+          refreshHiddenInputBoxPreview();
         }
 
         syncProtectionControls();
+        syncFlashPhotoControls();
+        syncAnimParamsControls();
         setCloakStatus("已切换至【整图伪装】模式，保留当前已导入图片。", "info");
       }
     }
@@ -2605,6 +3604,7 @@
 
     bindCardCollapseToggle(coverHintToggleBtn, coverHintBody);
     bindCardCollapseToggle(protectionToggleBtn, protectionBody);
+    bindCardCollapseToggle(flashPhotoToggleBtn, flashPhotoBody);
 
     coverHintCheck.addEventListener("change", syncCoverHintControls);
     coverHintPosSelect.addEventListener("change", updateCoverHintSummary);
@@ -2615,13 +3615,104 @@
     coverHintFontSizeInput.addEventListener("input", updateCoverHintSummary);
     coverHintTextInput.addEventListener("input", updateCoverHintSummary);
 
-    protectionMasterCheck.addEventListener("change", syncProtectionControls);
+    protectionMasterCheck.addEventListener("change", function () {
+      if (!isAnimatedHidden()) {
+        savedProtectionMasterChecked = protectionMasterCheck.checked;
+      }
+      syncProtectionControls();
+    });
     noiseLevelSelect.addEventListener("change", updateProtectionSummary);
     phashPerturbCheck.addEventListener("change", updateProtectionSummary);
     hashPerturbCheck.addEventListener("change", updateProtectionSummary);
 
+    if (flashPhotoCheck) {
+      flashPhotoCheck.addEventListener("change", function () {
+        if (flashPhotoCheck.checked && flashPhotoBody && flashPhotoBody.classList.contains("is-collapsed")) {
+          flashPhotoBody.classList.remove("is-collapsed");
+          if (flashPhotoToggleBtn) {
+            flashPhotoToggleBtn.setAttribute("aria-expanded", "true");
+            flashPhotoToggleBtn.textContent = "收起 ▾";
+          }
+        }
+        syncFlashPhotoControls();
+      });
+    }
+    if (flashDurationInput) {
+      flashDurationInput.addEventListener("change", function () {
+        const clamped = clampFlashDurationMs(flashDurationInput.value);
+        flashDurationInput.value = String(clamped);
+        syncFlashPhotoControls();
+      });
+      flashDurationInput.addEventListener("input", function () {
+        syncFlashPhotoControls();
+      });
+    }
+    for (let i = 0; i < flashPresetBtns.length; i++) {
+      (function (btn) {
+        btn.addEventListener("click", function () {
+          if (btn.disabled || !flashDurationInput) return;
+          const ms = clampFlashDurationMs(btn.getAttribute("data-flash-ms"));
+          flashDurationInput.value = String(ms);
+          syncFlashPhotoControls();
+        });
+      })(flashPresetBtns[i]);
+    }
+
+    if (videoStartSecInput) {
+      videoStartSecInput.addEventListener("change", async function () {
+        const media = cloakState.hiddenMedia;
+        if (!media || media.kind !== "video") return;
+        const maxStart = Math.max(0, Number((media.durationSec - 0.1).toFixed(1)));
+        let val = Number(videoStartSecInput.value);
+        if (!Number.isFinite(val) || val < 0) val = 0;
+        if (val > maxStart) val = maxStart;
+        videoStartSecInput.value = String(val);
+        updateVideoDurationWarning();
+
+        const targetFile = media.file;
+        try {
+          const probe = await probeVideoAndExtractFrame(targetFile, val);
+          if (!cloakState.hiddenMedia || cloakState.hiddenMedia.file !== targetFile) return;
+          cloakState.hiddenMedia.firstFrameDecoded = probe.firstFrameDecoded;
+          cloakState.hiddenMedia.previewBlob = probe.previewBlob;
+          cloakState.hiddenDecoded = probe.firstFrameDecoded;
+          refreshHiddenInputBoxPreview();
+          if (cloakState.mode === "sticker" && stickerEditor) {
+            stickerEditor.setBaseDecoded(probe.firstFrameDecoded);
+            syncStickerToolbarState();
+          }
+        } catch (_ignore) {}
+      });
+    }
+
+    if (videoDurationSecInput) {
+      videoDurationSecInput.addEventListener("change", function () {
+        const media = cloakState.hiddenMedia;
+        const startSec = Math.max(0, Number(videoStartSecInput ? videoStartSecInput.value : 0) || 0);
+        const maxDur =
+          media && media.kind === "video"
+            ? Math.max(0.5, Number((media.durationSec - startSec).toFixed(1)))
+            : 3600;
+        let val = Number(videoDurationSecInput.value);
+        if (!Number.isFinite(val)) val = 3;
+        val = Math.max(0.5, Math.min(maxDur, val));
+        videoDurationSecInput.value = String(val);
+        updateVideoDurationWarning();
+      });
+      videoDurationSecInput.addEventListener("input", updateVideoDurationWarning);
+    }
+
+    if (videoSpeedSelect) {
+      videoSpeedSelect.addEventListener("change", updateVideoDurationWarning);
+    }
+    if (animMaxFpsSelect) {
+      animMaxFpsSelect.addEventListener("change", updateVideoDurationWarning);
+    }
+
     syncCoverHintControls();
     syncProtectionControls();
+    syncFlashPhotoControls();
+    syncAnimParamsControls();
 
     function setCloakStatus(text, level) {
       cloakStatusBar.textContent = text;
@@ -2638,7 +3729,10 @@
       syncCoverHintControls();
       protectionMasterCheck.disabled = busy;
       syncProtectionControls();
+      syncFlashPhotoControls();
+      syncAnimParamsControls();
       syncStickerToolbarState();
+      syncCloakPreviewToggle();
       setPresetButtonsDisabled(busy);
       importHiddenFolderBtn.disabled = busy;
       if (SUPPORTS_DIR_PICKER) {
@@ -2663,27 +3757,16 @@
         setCloakStatus("正在新增贴图：" + file.name + " ...", "info");
         decodeAndAddCustomCoverToEditor(file);
       } else {
-        setCloakStatus("已加载表图：" + file.name, "info");
+        setCloakStatus("已加载表层：" + file.name, "info");
       }
     }
 
     function onHiddenSingleSelected(file) {
-      if (!isSupportedImageFile(file)) {
-        setCloakStatus("不支持的图片格式：" + file.name, "error");
+      if (!isSupportedHiddenFile(file)) {
+        setCloakStatus("不支持的里层格式：" + file.name + "（支持静态图、GIF/APNG 动图及常见视频格式）", "error");
         return;
       }
-      cloakState.hiddenSingleFile = file;
-      cloakState.hiddenDecoded = null;
-      cloakState.hiddenBatchFiles = [];
-      cloakState.hiddenBatchFolderName = "";
-      if (cloakState.mode === "sticker") {
-        hiddenBox.setFilePreview(file, "里图");
-        setCloakStatus("已加载里图：" + file.name, "info");
-        decodeAndFeedHiddenForEditor(file);
-      } else {
-        hiddenBox.setFilePreview(file, "单图模式");
-        setCloakStatus("已加载单张里图：" + file.name, "info");
-      }
+      loadSingleHiddenMedia(file);
     }
 
     function onHiddenBatchSelected(folderName, files) {
@@ -2702,13 +3785,18 @@
         onHiddenSingleSelected(valid[0]);
         return;
       }
+      cloakState.hiddenLoadToken++;
       cloakState.hiddenSingleFile = null;
       cloakState.hiddenDecoded = null;
+      cloakState.hiddenMedia = null;
       cloakState.hiddenBatchFiles = valid;
       cloakState.hiddenBatchFolderName = folderName;
+      syncAnimParamsControls();
+      syncFlashPhotoControls();
+      syncProtectionControls();
       hiddenBox.setFolderBatchPreview(folderName, valid);
       setCloakStatus(
-        "已进入批量模式：共加载 " + valid.length + " 张里图（来源：" + folderName + "）。",
+        "已进入批量模式：共加载 " + valid.length + " 张里层（来源：" + folderName + "）。",
         "info"
       );
     }
@@ -2729,16 +3817,23 @@
       onFolderFiles: onHiddenBatchSelected,
       onMultiFiles: function (files) {
         const valid = files.filter(function (f) {
-          return isSupportedImageFile(f);
+          return isSupportedHiddenFile(f);
         });
         if (valid.length === 0) {
-          setCloakStatus("所选文件中没有支持的图片格式。", "warning");
+          setCloakStatus("所选文件中没有支持的图片或视频格式。", "warning");
           return;
         }
         if (cloakState.mode === "sticker" || valid.length === 1) {
           onHiddenSingleSelected(valid[0]);
         } else {
-          onHiddenBatchSelected("多选文件", valid);
+          const validImgs = valid.filter(function (f) {
+            return isSupportedImageFile(f);
+          });
+          if (validImgs.length === 0) {
+            onHiddenSingleSelected(valid[0]);
+          } else {
+            onHiddenBatchSelected("多选文件", validImgs);
+          }
         }
       },
       onInvalidDrop: function (msg) {
@@ -2792,7 +3887,7 @@
     }
 
     function getCurrentProtectionOptions() {
-      if (!protectionMasterCheck.checked) {
+      if (isAnimatedHidden() || !protectionMasterCheck.checked) {
         return {
           noiseLevel: "off",
           enablePhashPerturb: false,
@@ -2808,19 +3903,88 @@
       };
     }
 
+    function getCurrentFlashOptions() {
+      const enabled = Boolean(
+        flashPhotoCheck && flashPhotoCheck.checked && !isAnimatedHidden()
+      );
+      const ms = clampFlashDurationMs(flashDurationInput ? flashDurationInput.value : 500);
+      if (flashDurationInput) flashDurationInput.value = String(ms);
+      return { enabled: enabled, durationMs: ms };
+    }
+
+    function getCurrentAnimOptions() {
+      const maxEdge = animMaxEdgeSelect ? Number(animMaxEdgeSelect.value) || 0 : 720;
+      const maxFps = animMaxFpsSelect ? Number(animMaxFpsSelect.value) || 0 : 12;
+      const startSec = videoStartSecInput ? Math.max(0, Number(videoStartSecInput.value) || 0) : 0;
+      const durationSec = videoDurationSecInput
+        ? Math.max(0.5, Number(videoDurationSecInput.value) || 3)
+        : 3;
+      const speed = videoSpeedSelect ? Math.max(0.25, Number(videoSpeedSelect.value) || 1) : 1;
+      const quantize256 = Boolean(animQuantize256Check && animQuantize256Check.checked);
+      return {
+        maxEdge: maxEdge,
+        maxFps: maxFps,
+        startSec: startSec,
+        durationSec: durationSec,
+        speed: speed,
+        quantize256: quantize256,
+      };
+    }
+
+    async function prepareAnimatedHiddenFrames(media, animOpts) {
+      if (media.kind === "video") {
+        setCloakStatus("正在从视频逐帧截取画面...", "info");
+        await yieldToUI();
+        return extractVideoFrames(
+          media.file,
+          animOpts.startSec,
+          animOpts.durationSec,
+          animOpts.maxEdge,
+          animOpts.maxFps,
+          animOpts.speed,
+          function (done, total) {
+            setCloakStatus("正在截取视频帧 (" + done + "/" + total + ")...", "info");
+          }
+        );
+      }
+
+      const decimated = decimateFramesByMaxFps(media.decodedFrames, animOpts.maxFps);
+      const dims = computeScaledDims(media.width, media.height, animOpts.maxEdge);
+      const needScale = dims.width !== media.width || dims.height !== media.height;
+      const frames = [];
+      for (let i = 0; i < decimated.length; i++) {
+        const rgba = needScale
+          ? scaleRgbaToSize(decimated[i].rgba, media.width, media.height, dims.width, dims.height)
+          : decimated[i].rgba;
+        frames.push({ rgba: rgba, delayMs: decimated[i].delayMs });
+        if (needScale && (i % 6 === 5 || i === decimated.length - 1)) {
+          setCloakStatus(
+            "正在缩放动态帧 (" + (i + 1) + "/" + decimated.length + ")...",
+            "info"
+          );
+          await yieldToUI();
+        }
+      }
+      return {
+        width: dims.width,
+        height: dims.height,
+        frames: frames,
+      };
+    }
+
     generateBtn.addEventListener("click", async function () {
       if (cloakState.isBusy) return;
 
       const isStickerMode = cloakState.mode === "sticker";
 
       if (!isStickerMode && !cloakState.coverFile) {
-        setCloakStatus("请先导入或拖入【表图】。", "warning");
+        setCloakStatus("请先导入或拖入【表层】。", "warning");
         return;
       }
 
       if (isStickerMode) {
         if (!cloakState.hiddenSingleFile) {
-          setCloakStatus("请先导入或拖入【里图】。", "warning");
+          setCloakStatus("请先导入或拖入【里层】。", "warning");
           return;
         }
         if (!stickerEditor) {
@@ -2829,11 +3993,13 @@
         }
         const coverHint = getCurrentCoverHintOptions();
         const protection = getCurrentProtectionOptions();
+        const flashOpts = getCurrentFlashOptions();
+        const animMedia = cloakState.hiddenMedia;
         setCloakBusy(true);
         try {
           await ensureStickerEditorSynced();
           if (!cloakState.hiddenDecoded) {
-            setCloakStatus("里图解码未完成，请重新导入图片。", "warning");
+            setCloakStatus("里层解码未完成，请重新导入图片。", "warning");
             return;
           }
           if (stickerEditor.getCount() === 0) {
@@ -2841,75 +4007,193 @@
             return;
           }
 
-          setCloakStatus("正在按里图高清分辨率合成贴图并封装 APNG...", "info");
-          await yieldToUI();
-
           const hiddenFile = cloakState.hiddenSingleFile;
           const hiddenDecoded = cloakState.hiddenDecoded;
-          const composedCoverRgba = stickerEditor.composeHighResCoverRgba();
-          const finalCoverRgba = applyCoverHintWatermarkOnRgba(
-            composedCoverRgba,
-            hiddenDecoded.width,
-            hiddenDecoded.height,
-            coverHint
-          );
           const stem =
             ApngEngine.sanitizeStem(ApngEngine.getStem(hiddenFile.name)) + "_cloaked";
           const suggestedName = stem + ".png";
 
-          const result = await taskRunner.runCloak({
-            width: hiddenDecoded.width,
-            height: hiddenDecoded.height,
-            coverRgba: finalCoverRgba,
-            hiddenRgba: hiddenDecoded.data,
-            protection: protection,
-            suggestedName: suggestedName,
-          });
+          if (animMedia) {
+            const animOpts = getCurrentAnimOptions();
+            const prepared = await prepareAnimatedHiddenFrames(animMedia, animOpts);
+            setCloakStatus("正在按输出分辨率合成贴图静态表层...", "info");
+            await yieldToUI();
 
-          const useDirWrite = Boolean(SUPPORTS_DIR_PICKER && cloakState.exportDirHandle);
-          let finalName = result.suggestedName;
-          let autoSavedMsg = "";
-          if (useDirWrite) {
-            finalName = await writeBytesToDirNoOverwrite(
-              cloakState.exportDirHandle,
-              stem,
-              result.apngBytes,
-              ".png"
+            const composedCoverRgba = stickerEditor.composeHighResCoverRgba();
+            const scaledCoverRgba = scaleRgbaToSize(
+              composedCoverRgba,
+              hiddenDecoded.width,
+              hiddenDecoded.height,
+              prepared.width,
+              prepared.height
             );
-            autoSavedMsg =
-              "，已自动无覆盖保存至目录：" + cloakState.exportDirHandle.name + "/" + finalName;
-          }
+            const finalCoverRgba = applyCoverHintWatermarkOnRgba(
+              scaledCoverRgba,
+              prepared.width,
+              prepared.height,
+              coverHint
+            );
 
-          const caption =
-            "贴图伪装 APNG (" +
-            result.width +
-            "×" +
-            result.height +
-            " · " +
-            formatKB(result.apngBytes.length) +
-            ")";
-          cloakResultBox.setResultWithFrames(
-            result.apngBytes,
-            result.coverPngBytes,
-            result.hiddenPngBytes,
-            finalName,
-            caption
-          );
-          syncCloakPreviewToggle("cover");
-          setCloakStatus(
-            "贴图伪装生成成功！分辨率 " +
+            const result = await taskRunner.runCloakAnimated({
+              width: prepared.width,
+              height: prepared.height,
+              coverRgba: finalCoverRgba,
+              hiddenFrames: prepared.frames,
+              protection: protection,
+              quantize256: animOpts.quantize256,
+              suggestedName: suggestedName,
+              onProgress: function (done, total) {
+                setCloakStatus(
+                  (animOpts.quantize256 ? "正在 256 色量化编码动态贴图帧 (" : "正在编码动态贴图伪装帧 (") +
+                    done +
+                    "/" +
+                    total +
+                    ")...",
+                  "info"
+                );
+              },
+            });
+
+            const useDirWrite = Boolean(SUPPORTS_DIR_PICKER && cloakState.exportDirHandle);
+            let finalName = result.suggestedName;
+            let autoSavedMsg = "";
+            if (useDirWrite) {
+              finalName = await writeBytesToDirNoOverwrite(
+                cloakState.exportDirHandle,
+                stem,
+                result.apngBytes,
+                ".png"
+              );
+              autoSavedMsg =
+                "，已自动无覆盖保存至目录：" + cloakState.exportDirHandle.name + "/" + finalName;
+            }
+
+            const sizeWarn =
+              result.apngBytes.length > ANIM_SIZE_WARNING_BYTES
+                ? "（文件超过 15 MB，建议调小最大边长或降低帧率以方便聊天发送）"
+                : "";
+            const caption =
+              "动态贴图伪装 APNG (" +
               result.width +
               "×" +
               result.height +
-              "（共 " +
-              stickerEditor.getCount() +
-              " 张贴纸 · 约 " +
+              " · " +
+              result.numFrames +
+              " 帧 · " +
               formatKB(result.apngBytes.length) +
-              "）" +
-              (autoSavedMsg || "，点击右侧“下载图片”即可保存无损原图。"),
-            "success"
-          );
-          statsTracker.reportGenerated(1);
+              ")";
+            cloakResultBox.setResultWithFrames(
+              result.apngBytes,
+              result.coverPngBytes,
+              null,
+              finalName,
+              caption,
+              { isAnimated: true }
+            );
+            syncCloakPreviewToggle("cover");
+            setCloakStatus(
+              "动态贴图伪装生成成功！分辨率 " +
+                result.width +
+                "×" +
+                result.height +
+                "（" +
+                result.numFrames +
+                " 帧 · 约 " +
+                formatKB(result.apngBytes.length) +
+                "）" +
+                (autoSavedMsg || "，切到“里层”可预览动效，点击“下载图片”保存。") +
+                sizeWarn,
+              sizeWarn ? "warning" : "success"
+            );
+            statsTracker.reportGenerated(1);
+          } else {
+            setCloakStatus(
+              flashOpts.enabled
+                ? "正在合成贴图限时闪照 APNG..."
+                : "正在按里层高清分辨率合成贴图并封装 APNG...",
+              "info"
+            );
+            await yieldToUI();
+
+            const composedCoverRgba = stickerEditor.composeHighResCoverRgba();
+            const finalCoverRgba = applyCoverHintWatermarkOnRgba(
+              composedCoverRgba,
+              hiddenDecoded.width,
+              hiddenDecoded.height,
+              coverHint
+            );
+
+            const result = flashOpts.enabled
+              ? await taskRunner.runCloakFlash({
+                  width: hiddenDecoded.width,
+                  height: hiddenDecoded.height,
+                  coverRgba: finalCoverRgba,
+                  hiddenRgba: hiddenDecoded.data,
+                  protection: protection,
+                  flashDurationMs: flashOpts.durationMs,
+                  suggestedName: suggestedName,
+                })
+              : await taskRunner.runCloak({
+                  width: hiddenDecoded.width,
+                  height: hiddenDecoded.height,
+                  coverRgba: finalCoverRgba,
+                  hiddenRgba: hiddenDecoded.data,
+                  protection: protection,
+                  suggestedName: suggestedName,
+                });
+
+            const useDirWrite = Boolean(SUPPORTS_DIR_PICKER && cloakState.exportDirHandle);
+            let finalName = result.suggestedName;
+            let autoSavedMsg = "";
+            if (useDirWrite) {
+              finalName = await writeBytesToDirNoOverwrite(
+                cloakState.exportDirHandle,
+                stem,
+                result.apngBytes,
+                ".png"
+              );
+              autoSavedMsg =
+                "，已自动无覆盖保存至目录：" + cloakState.exportDirHandle.name + "/" + finalName;
+            }
+
+            const caption =
+              (flashOpts.enabled ? "贴图限时闪照 (" + flashOpts.durationMs + "ms · " : "贴图伪装 APNG (") +
+              result.width +
+              "×" +
+              result.height +
+              " · " +
+              formatKB(result.apngBytes.length) +
+              ")";
+            cloakResultBox.setResultWithFrames(
+              result.apngBytes,
+              result.coverPngBytes,
+              result.hiddenPngBytes,
+              finalName,
+              caption,
+              { isFlash: flashOpts.enabled }
+            );
+            syncCloakPreviewToggle("cover");
+            setCloakStatus(
+              (flashOpts.enabled
+                ? "贴图限时闪照生成成功（里层显示 " + flashOpts.durationMs + "ms）！"
+                : "贴图伪装生成成功！") +
+                "分辨率 " +
+                result.width +
+                "×" +
+                result.height +
+                "（共 " +
+                stickerEditor.getCount() +
+                " 张贴纸 · 约 " +
+                formatKB(result.apngBytes.length) +
+                "）" +
+                (autoSavedMsg ||
+                  (flashOpts.enabled
+                    ? "，切到“里层”或点“重播”可核对闪照时长。"
+                    : "，点击右侧“下载图片”即可保存无损原图。")),
+              "success"
+            );
+            statsTracker.reportGenerated(1);
+          }
         } catch (err) {
           setCloakStatus("生成失败：" + (err && err.message ? err.message : err), "error");
         } finally {
@@ -2920,13 +4204,15 @@
 
       const isBatch = cloakState.hiddenBatchFiles.length > 0;
       if (!isBatch && !cloakState.hiddenSingleFile) {
-        setCloakStatus("请先导入或拖入【里图】（或里图文件夹）。", "warning");
+        setCloakStatus("请先导入或拖入【里层】（或里层文件夹）。", "warning");
         return;
       }
 
       const resizeMode = resizeModeSelect.value;
       const coverHint = getCurrentCoverHintOptions();
       const protection = getCurrentProtectionOptions();
+      const flashOpts = getCurrentFlashOptions();
+      const animMedia = !isBatch ? cloakState.hiddenMedia : null;
 
       setCloakBusy(true);
 
@@ -2934,77 +4220,191 @@
         const coverDecoded = await decodeFileToRgba(cloakState.coverFile);
 
         if (!isBatch) {
-          setCloakStatus("正在合成 APNG 伪装图...", "info");
-          await yieldToUI();
-
           const hiddenFile = cloakState.hiddenSingleFile;
-          const hiddenDecoded = await decodeFileToRgba(hiddenFile);
-          const alignedCoverRgba = alignCoverRgbaToTarget(
-            coverDecoded,
-            hiddenDecoded.width,
-            hiddenDecoded.height,
-            resizeMode
-          );
-          const finalCoverRgba = applyCoverHintWatermarkOnRgba(
-            alignedCoverRgba,
-            hiddenDecoded.width,
-            hiddenDecoded.height,
-            coverHint
-          );
           const stem = ApngEngine.sanitizeStem(ApngEngine.getStem(hiddenFile.name)) + "_cloaked";
           const suggestedName = stem + ".png";
 
-          const result = await taskRunner.runCloak({
-            width: hiddenDecoded.width,
-            height: hiddenDecoded.height,
-            coverRgba: finalCoverRgba,
-            hiddenRgba: hiddenDecoded.data,
-            protection: protection,
-            suggestedName: suggestedName,
-          });
+          if (animMedia) {
+            const animOpts = getCurrentAnimOptions();
+            const prepared = await prepareAnimatedHiddenFrames(animMedia, animOpts);
+            setCloakStatus("正在对齐静态表层并准备编码动态里层...", "info");
+            await yieldToUI();
 
-          const useDirWrite = Boolean(SUPPORTS_DIR_PICKER && cloakState.exportDirHandle);
-          let finalName = result.suggestedName;
-          let autoSavedMsg = "";
-          if (useDirWrite) {
-            finalName = await writeBytesToDirNoOverwrite(
-              cloakState.exportDirHandle,
-              stem,
-              result.apngBytes,
-              ".png"
+            const alignedCoverRgba = alignCoverRgbaToTarget(
+              coverDecoded,
+              prepared.width,
+              prepared.height,
+              resizeMode
             );
-            autoSavedMsg =
-              "，已自动无覆盖保存至目录：" + cloakState.exportDirHandle.name + "/" + finalName;
-          }
+            const finalCoverRgba = applyCoverHintWatermarkOnRgba(
+              alignedCoverRgba,
+              prepared.width,
+              prepared.height,
+              coverHint
+            );
 
-          const caption =
-            "APNG 伪装图 (" +
-            result.width +
-            "×" +
-            result.height +
-            " · " +
-            formatKB(result.apngBytes.length) +
-            ")";
-          cloakResultBox.setResultWithFrames(
-            result.apngBytes,
-            result.coverPngBytes,
-            result.hiddenPngBytes,
-            finalName,
-            caption
-          );
-          syncCloakPreviewToggle("cover");
-          setCloakStatus(
-            "生成成功！分辨率 " +
+            const result = await taskRunner.runCloakAnimated({
+              width: prepared.width,
+              height: prepared.height,
+              coverRgba: finalCoverRgba,
+              hiddenFrames: prepared.frames,
+              protection: protection,
+              quantize256: animOpts.quantize256,
+              suggestedName: suggestedName,
+              onProgress: function (done, total) {
+                setCloakStatus(
+                  (animOpts.quantize256 ? "正在 256 色量化编码动态帧 (" : "正在编码动态伪装帧 (") +
+                    done +
+                    "/" +
+                    total +
+                    ")...",
+                  "info"
+                );
+              },
+            });
+
+            const useDirWrite = Boolean(SUPPORTS_DIR_PICKER && cloakState.exportDirHandle);
+            let finalName = result.suggestedName;
+            let autoSavedMsg = "";
+            if (useDirWrite) {
+              finalName = await writeBytesToDirNoOverwrite(
+                cloakState.exportDirHandle,
+                stem,
+                result.apngBytes,
+                ".png"
+              );
+              autoSavedMsg =
+                "，已自动无覆盖保存至目录：" + cloakState.exportDirHandle.name + "/" + finalName;
+            }
+
+            const sizeWarn =
+              result.apngBytes.length > ANIM_SIZE_WARNING_BYTES
+                ? "（文件超过 15 MB，建议调小最大边长或降低帧率以方便聊天发送）"
+                : "";
+            const caption =
+              "动态伪装 APNG (" +
               result.width +
               "×" +
               result.height +
-              "（约 " +
+              " · " +
+              result.numFrames +
+              " 帧 · " +
               formatKB(result.apngBytes.length) +
-              "）" +
-              (autoSavedMsg || "，点击右侧“下载图片”即可保存无损原图。"),
-            "success"
-          );
-          statsTracker.reportGenerated(1);
+              ")";
+            cloakResultBox.setResultWithFrames(
+              result.apngBytes,
+              result.coverPngBytes,
+              null,
+              finalName,
+              caption,
+              { isAnimated: true }
+            );
+            syncCloakPreviewToggle("cover");
+            setCloakStatus(
+              "动态伪装生成成功！分辨率 " +
+                result.width +
+                "×" +
+                result.height +
+                "（" +
+                result.numFrames +
+                " 帧 · 约 " +
+                formatKB(result.apngBytes.length) +
+                "）" +
+                (autoSavedMsg || "，切到“里层”可预览动效，点击“下载图片”保存。") +
+                sizeWarn,
+              sizeWarn ? "warning" : "success"
+            );
+            statsTracker.reportGenerated(1);
+          } else {
+            setCloakStatus(
+              flashOpts.enabled ? "正在合成限时闪照 APNG..." : "正在合成 APNG 伪装图...",
+              "info"
+            );
+            await yieldToUI();
+
+            const hiddenDecoded = await decodeFileToRgba(hiddenFile);
+            const alignedCoverRgba = alignCoverRgbaToTarget(
+              coverDecoded,
+              hiddenDecoded.width,
+              hiddenDecoded.height,
+              resizeMode
+            );
+            const finalCoverRgba = applyCoverHintWatermarkOnRgba(
+              alignedCoverRgba,
+              hiddenDecoded.width,
+              hiddenDecoded.height,
+              coverHint
+            );
+
+            const result = flashOpts.enabled
+              ? await taskRunner.runCloakFlash({
+                  width: hiddenDecoded.width,
+                  height: hiddenDecoded.height,
+                  coverRgba: finalCoverRgba,
+                  hiddenRgba: hiddenDecoded.data,
+                  protection: protection,
+                  flashDurationMs: flashOpts.durationMs,
+                  suggestedName: suggestedName,
+                })
+              : await taskRunner.runCloak({
+                  width: hiddenDecoded.width,
+                  height: hiddenDecoded.height,
+                  coverRgba: finalCoverRgba,
+                  hiddenRgba: hiddenDecoded.data,
+                  protection: protection,
+                  suggestedName: suggestedName,
+                });
+
+            const useDirWrite = Boolean(SUPPORTS_DIR_PICKER && cloakState.exportDirHandle);
+            let finalName = result.suggestedName;
+            let autoSavedMsg = "";
+            if (useDirWrite) {
+              finalName = await writeBytesToDirNoOverwrite(
+                cloakState.exportDirHandle,
+                stem,
+                result.apngBytes,
+                ".png"
+              );
+              autoSavedMsg =
+                "，已自动无覆盖保存至目录：" + cloakState.exportDirHandle.name + "/" + finalName;
+            }
+
+            const caption =
+              (flashOpts.enabled ? "限时闪照 (" + flashOpts.durationMs + "ms · " : "APNG 伪装图 (") +
+              result.width +
+              "×" +
+              result.height +
+              " · " +
+              formatKB(result.apngBytes.length) +
+              ")";
+            cloakResultBox.setResultWithFrames(
+              result.apngBytes,
+              result.coverPngBytes,
+              result.hiddenPngBytes,
+              finalName,
+              caption,
+              { isFlash: flashOpts.enabled }
+            );
+            syncCloakPreviewToggle("cover");
+            setCloakStatus(
+              (flashOpts.enabled
+                ? "限时闪照生成成功（里层显示 " + flashOpts.durationMs + "ms）！"
+                : "生成成功！") +
+                "分辨率 " +
+                result.width +
+                "×" +
+                result.height +
+                "（约 " +
+                formatKB(result.apngBytes.length) +
+                "）" +
+                (autoSavedMsg ||
+                  (flashOpts.enabled
+                    ? "，切到“里层”或点“重播”可核对闪照时长。"
+                    : "，点击右侧“下载图片”即可保存无损原图。")),
+              "success"
+            );
+            statsTracker.reportGenerated(1);
+          }
         } else {
           // 批量模式：已选目录则无覆盖直写本地目录；未选目录或不支持目录 API 则自动打包 .zip 下载
           const files = cloakState.hiddenBatchFiles.slice();
@@ -3019,7 +4419,12 @@
           for (let i = 0; i < files.length; i++) {
             const hf = files[i];
             setCloakStatus(
-              "批量生成中 (" + (i + 1) + "/" + files.length + ")：" + hf.name,
+              (flashOpts.enabled ? "批量生成限时闪照中 (" : "批量生成中 (") +
+                (i + 1) +
+                "/" +
+                files.length +
+                ")：" +
+                hf.name,
               "info"
             );
             await yieldToUI();
@@ -3040,14 +4445,24 @@
               );
               const stem = ApngEngine.sanitizeStem(ApngEngine.getStem(hf.name)) + "_cloaked";
 
-              const res = await taskRunner.runCloak({
-                width: hiddenDecoded.width,
-                height: hiddenDecoded.height,
-                coverRgba: finalCoverRgba,
-                hiddenRgba: hiddenDecoded.data,
-                protection: protection,
-                suggestedName: stem + ".png",
-              });
+              const res = flashOpts.enabled
+                ? await taskRunner.runCloakFlash({
+                    width: hiddenDecoded.width,
+                    height: hiddenDecoded.height,
+                    coverRgba: finalCoverRgba,
+                    hiddenRgba: hiddenDecoded.data,
+                    protection: protection,
+                    flashDurationMs: flashOpts.durationMs,
+                    suggestedName: stem + ".png",
+                  })
+                : await taskRunner.runCloak({
+                    width: hiddenDecoded.width,
+                    height: hiddenDecoded.height,
+                    coverRgba: finalCoverRgba,
+                    hiddenRgba: hiddenDecoded.data,
+                    protection: protection,
+                    suggestedName: stem + ".png",
+                  });
 
               let savedName;
               if (useDirWrite) {
@@ -3092,12 +4507,18 @@
                 firstPreview.height +
                 " · " +
                 formatKB(firstPreview.apngBytes.length) +
-                ")"
+                ")",
+              { isFlash: flashOpts.enabled }
             );
             syncCloakPreviewToggle("cover");
           }
 
-          let summaryMsg = "批量生成完成：成功 " + succeeded + "/" + files.length + " 张";
+          let summaryMsg =
+            (flashOpts.enabled ? "批量限时闪照完成：成功 " : "批量生成完成：成功 ") +
+            succeeded +
+            "/" +
+            files.length +
+            " 张";
           if (failed > 0) summaryMsg += "，失败 " + failed + " 张";
 
           if (!useDirWrite && succeeded > 0) {
@@ -3137,12 +4558,12 @@
     const coverOutputBox = createOutputPreviewBox(
       document.getElementById("coverOutputBox"),
       document.getElementById("downloadCoverBtn"),
-      "解析出的表图将显示在此\n（支持直接下载无损原图）"
+      "解析出的表层将显示在此\n（支持直接下载无损原图）"
     );
     const hiddenOutputBox = createOutputPreviewBox(
       document.getElementById("hiddenOutputBox"),
       document.getElementById("downloadHiddenBtn"),
-      "解析出的里图将显示在此\n（支持直接下载无损原图）"
+      "解析出的里层将显示在此\n（支持直接下载无损原图）"
     );
 
     const uncloakFileInput = document.getElementById("uncloakFileInput");
@@ -3214,13 +4635,24 @@
       coverOutputBox.setResultBytes(
         result.coverBytes,
         coverName,
-        "表图 (" + result.coverSize[0] + "×" + result.coverSize[1] + ")"
+        "表层 (" + result.coverSize[0] + "×" + result.coverSize[1] + ")"
       );
-      hiddenOutputBox.setResultBytes(
-        result.hiddenBytes,
-        hiddenName,
-        "里图 (" + result.hiddenSize[0] + "×" + result.hiddenSize[1] + ")"
-      );
+
+      let hiddenCaption = "里层 (" + result.hiddenSize[0] + "×" + result.hiddenSize[1] + ")";
+      if (result.isFlash) {
+        hiddenCaption =
+          "里层 · 限时闪照提取 (" + result.hiddenSize[0] + "×" + result.hiddenSize[1] + ")";
+      } else if (result.isAnimatedHidden) {
+        hiddenCaption =
+          "动态里层 APNG (" +
+          result.hiddenSize[0] +
+          "×" +
+          result.hiddenSize[1] +
+          " · " +
+          (result.hiddenFrameCount || result.frameCount) +
+          " 帧)";
+      }
+      hiddenOutputBox.setResultBytes(result.hiddenBytes, hiddenName, hiddenCaption);
     }
 
     async function handleSingleUncloakFile(file) {
@@ -3241,7 +4673,18 @@
         let msg =
           "解析成功：检测到 " +
           result.frameCount +
-          " 帧，已提取表图与里图（点击下方“下载图片”可保存无损原图）。";
+          " 帧，已提取表层与里层（点击下方“下载图片”可保存无损原图）。";
+        if (result.isFlash) {
+          msg =
+            "解析成功：识别为限时闪照（共 " +
+            result.frameCount +
+            " 帧），已精准提取静态表层与里层（不含第 2 帧表层副本）。";
+        } else if (result.isAnimatedHidden) {
+          msg =
+            "解析成功：识别为动态里层（共 " +
+            (result.hiddenFrameCount || result.frameCount) +
+            " 帧动图），已提取表层并重新封装可循环播放的纯里层 APNG。";
+        }
 
         if (
           SUPPORTS_DIR_PICKER &&
@@ -3255,7 +4698,7 @@
             result.hiddenBytes,
             ".png"
           );
-          msg += " 已自动保存里图：" + savedName;
+          msg += " 已自动保存里层：" + savedName;
         }
 
         setUncloakStatus(msg, "success");
@@ -3364,7 +4807,7 @@
         if (failed > 0) msg += "，异常 " + failed + " 张";
 
         if (!useDirWrite && succeeded > 0) {
-          setUncloakStatus("正在打包提取的里图 ZIP...", "info");
+          setUncloakStatus("正在打包提取的里层 ZIP...", "info");
           const zipBlob = await zip.generateAsync({ type: "blob" });
           const zipName =
             "extracted_hidden_" + ApngEngine.formatDatetimeStem() + ".zip";
@@ -3418,7 +4861,7 @@
           uncloakState.saveDirHandle = handle;
           uncloakSaveDirDisplay.value = handle.name;
           syncAutoSaveCheckboxState();
-          setUncloakStatus("已设置保存路径：" + handle.name + "（现可勾选“自动保存里图”）", "info");
+          setUncloakStatus("已设置保存路径：" + handle.name + "（现可勾选“自动保存里层”）", "info");
         }
       } catch (err) {
         setUncloakStatus("选择保存目录失败：" + (err.message || err), "error");
