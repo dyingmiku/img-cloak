@@ -1,5 +1,5 @@
 /* ============================================================================
- * APNG 伪装与去伪装工具 v2.5.4 - 前端交互与工作流控制器
+ * APNG 伪装与去伪装工具 v2.5.5 - 前端交互与工作流控制器
  * 特点：
  *   - 传统 IIFE 封装（无 ES module，file:// 双击零报错）
  *   - Blob Web Worker（单文件版与 https 版自动启用）+ 失败平滑降级为主线程异步分片
@@ -3342,48 +3342,83 @@
     // 原生 6 步交互式实操引导教程（首次访问自动弹出 + 标题栏「使用教程」随时重看）
     // ------------------------------------------------------------------------
     const openTourBtn = document.getElementById("openTourBtn");
-    let tourBtnPulseCleanupTimer = 0;
+    let tourBtnAttentionDelayTimer = 0;
+    let tourBtnAttentionCleanupTimer = 0;
+    let tourBtnAttentionListener = null;
 
-    function highlightTourTriggerAfterFinish(info) {
+    function playTourBtnAttentionNow() {
       if (!openTourBtn) return;
+      if (tourBtnAttentionCleanupTimer) {
+        clearTimeout(tourBtnAttentionCleanupTimer);
+        tourBtnAttentionCleanupTimer = 0;
+      }
+      if (tourBtnAttentionListener) {
+        openTourBtn.removeEventListener("animationend", tourBtnAttentionListener);
+        tourBtnAttentionListener = null;
+      }
+      openTourBtn.classList.remove("is-tour-attention");
+      void openTourBtn.offsetWidth;
+      openTourBtn.classList.add("is-tour-attention");
 
-      const modeRestored = Boolean(info && info.modeRestored);
-      const rect = openTourBtn.getBoundingClientRect();
-      const vh = window.innerHeight || document.documentElement.clientHeight || 640;
-      const scrollY = window.scrollY || window.pageYOffset || 0;
-      const isVisible = rect.top >= 12 && rect.bottom <= vh - 12;
-      const needScroll = !isVisible || scrollY > 40;
+      const cleanup = function (ev) {
+        if (ev && (ev.target !== openTourBtn || ev.animationName !== "tourBtnBorderGlow")) return;
+        openTourBtn.classList.remove("is-tour-attention");
+        if (tourBtnAttentionListener) {
+          openTourBtn.removeEventListener("animationend", tourBtnAttentionListener);
+          tourBtnAttentionListener = null;
+        }
+        if (tourBtnAttentionCleanupTimer) {
+          clearTimeout(tourBtnAttentionCleanupTimer);
+          tourBtnAttentionCleanupTimer = 0;
+        }
+      };
+      tourBtnAttentionListener = cleanup;
+      openTourBtn.addEventListener("animationend", cleanup);
+      tourBtnAttentionCleanupTimer = setTimeout(function () {
+        cleanup(null);
+      }, 1650);
+    }
 
-      if (needScroll) {
-        try {
-          window.scrollTo({ top: 0, behavior: "smooth" });
-        } catch (_err) {
-          window.scrollTo(0, 0);
+    function triggerTourBtnAttention(opts) {
+      if (!openTourBtn) return;
+      const cfg = opts || {};
+      const ensureVisible = cfg.ensureVisible !== false;
+      const modeRestored = Boolean(cfg.modeRestored);
+
+      if (tourBtnAttentionDelayTimer) {
+        clearTimeout(tourBtnAttentionDelayTimer);
+        tourBtnAttentionDelayTimer = 0;
+      }
+
+      let needScroll = false;
+      if (ensureVisible) {
+        const rect = openTourBtn.getBoundingClientRect();
+        const vh = window.innerHeight || document.documentElement.clientHeight || 640;
+        const scrollY = window.scrollY || window.pageYOffset || 0;
+        const isVisible = rect.top >= 12 && rect.bottom <= vh - 12;
+        needScroll = !isVisible || scrollY > 40;
+        if (needScroll) {
+          try {
+            window.scrollTo({ top: 0, behavior: "smooth" });
+          } catch (_err) {
+            window.scrollTo(0, 0);
+          }
         }
       }
 
-      const startDelay = needScroll ? 400 : modeRestored ? 320 : 90;
-      setTimeout(function () {
-        if (!openTourBtn) return;
-        if (tourBtnPulseCleanupTimer) {
-          clearTimeout(tourBtnPulseCleanupTimer);
-          tourBtnPulseCleanupTimer = 0;
-        }
-        openTourBtn.classList.remove("is-tour-pulse");
-        void openTourBtn.offsetWidth;
-        openTourBtn.classList.add("is-tour-pulse");
+      const delay = typeof cfg.delayMs === "number"
+        ? cfg.delayMs
+        : needScroll
+          ? 400
+          : modeRestored
+            ? 320
+            : 90;
 
-        const cleanup = function () {
-          openTourBtn.classList.remove("is-tour-pulse");
-          openTourBtn.removeEventListener("animationend", cleanup);
-          if (tourBtnPulseCleanupTimer) {
-            clearTimeout(tourBtnPulseCleanupTimer);
-            tourBtnPulseCleanupTimer = 0;
-          }
-        };
-        openTourBtn.addEventListener("animationend", cleanup);
-        tourBtnPulseCleanupTimer = setTimeout(cleanup, 1500);
-      }, startDelay);
+      tourBtnAttentionDelayTimer = setTimeout(function () {
+        tourBtnAttentionDelayTimer = 0;
+        if (guidedTour && guidedTour.isActive()) return;
+        playTourBtnAttentionNow();
+      }, delay);
     }
 
     let guidedTour = null;
@@ -3403,7 +3438,13 @@
             setCanvasFullscreen(false);
           }
         },
-        onComplete: highlightTourTriggerAfterFinish,
+        onClose: function (info) {
+          // 无论完成、跳过还是按 Esc 退出教程，均滚回并轻盈提醒「使用教程」重看入口
+          triggerTourBtnAttention({
+            ensureVisible: true,
+            modeRestored: Boolean(info && info.modeRestored),
+          });
+        },
       });
     }
 
@@ -3419,8 +3460,14 @@
 
     if (guidedTour) {
       setTimeout(function () {
-        if (!cloakState.isBusy && !isCanvasFullscreen) {
-          guidedTour.startIfFirstVisit();
+        if (cloakState.isBusy || isCanvasFullscreen) return;
+        const autoStarted = guidedTour.startIfFirstVisit();
+        if (!autoStarted) {
+          // 已看过教程的老用户进站约 400ms 后轻盈提醒「使用教程」按钮 2 次
+          triggerTourBtnAttention({
+            ensureVisible: false,
+            delayMs: 140,
+          });
         }
       }, 260);
     }

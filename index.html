@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>凯酱 APNG图片伪装工具 v2.5.4</title>
-  <link rel="icon" type="image/png" href="logo.png?v=2.5.4" />
-  <link rel="apple-touch-icon" href="logo.png?v=2.5.4" />
-  <link rel="stylesheet" href="style.css?v=2.5.4" />
+  <title>凯酱 APNG图片伪装工具 v2.5.5</title>
+  <link rel="icon" type="image/png" href="logo.png?v=2.5.5" />
+  <link rel="apple-touch-icon" href="logo.png?v=2.5.5" />
+  <link rel="stylesheet" href="style.css?v=2.5.5" />
   <script>
     (function (w) {
       "use strict";
@@ -50,10 +50,10 @@
     <header class="top-bar">
       <h1 class="app-title">
         <span class="brand-emblem">
-          <img class="brand-logo" src="logo.png?v=2.5.4" alt="IMG-Cloak Logo" width="28" height="28" />
+          <img class="brand-logo" src="logo.png?v=2.5.5" alt="IMG-Cloak Logo" width="28" height="28" />
         </span>
         <span class="app-title-text">凯酱 APNG图片伪装工具</span>
-        <span class="version-pill">v2.5.4<span class="hide-mobile"> 纯前端离线版</span></span>
+        <span class="version-pill">v2.5.5<span class="hide-mobile"> 纯前端离线版</span></span>
       </h1>
       <div class="top-bar-right">
         <span class="feedback-label"><span class="hide-mobile">功能/bug</span>反馈：</span>
@@ -95,6 +95,7 @@
             <span>伪装模块 · 生成 APNG</span>
           </h2>
           <button id="openTourBtn" type="button" class="btn-tour-trigger" title="查看 6 步实操使用教程">
+            <span class="tour-btn-shimmer" aria-hidden="true"></span>
             <svg class="btn-icon" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <circle cx="8" cy="8" r="6.25" />
               <path d="M6.4 6.2a1.7 1.7 0 0 1 3.25.65c0 1.05-1.45 1.35-1.65 2.15" />
@@ -378,8 +379,10 @@
                   <option value="top_center">正中央上方</option>
                   <option value="bottom_left" selected>左下角</option>
                 </select>
-                <label class="control-label" for="coverHintFontSizeInput">字号：</label>
-                <input id="coverHintFontSizeInput" type="number" class="number-input" min="16" max="120" step="2" value="90" title="提示文案基准字号（16~120，默认 90）；描边、行距与内边距同步自适应缩放" />
+                <span class="control-inline-pair">
+                  <label class="control-label" for="coverHintFontSizeInput">字号：</label>
+                  <input id="coverHintFontSizeInput" type="number" class="number-input" min="16" max="120" step="2" value="90" title="提示文案基准字号（16~120，默认 90）；描边、行距与内边距同步自适应缩放" />
+                </span>
               </div>
               <div class="control-row control-row-top">
                 <label class="control-label" for="coverHintTextInput">文案：</label>
@@ -431,7 +434,7 @@
           </div>
 
             <!-- 4. 导出目录 -->
-            <div class="control-row">
+            <div class="control-row dir-picker-only">
               <label class="control-label" for="batchExportDirDisplay">导出目录：</label>
               <input id="batchExportDirDisplay" type="text" class="text-input" readonly placeholder="可选；设置后自动保存，未设则手动/ZIP下载" />
               <button id="chooseBatchExportDirBtn" type="button" class="btn-secondary">选择目录</button>
@@ -579,7 +582,7 @@
 
         <!-- 右侧控制区 -->
         <div class="control-card">
-          <div class="control-row">
+          <div class="control-row dir-picker-only">
             <label class="control-label" for="uncloakSaveDirDisplay">保存路径：</label>
             <input id="uncloakSaveDirDisplay" type="text" class="text-input" readonly placeholder="可选；设目录可自动保存，批量未设则打包 .zip" />
             <button id="chooseUncloakSaveDirBtn" type="button" class="btn-secondary">选择目录</button>
@@ -592,7 +595,7 @@
               <option value="datetime" selected>精确日期时间命名 (YYYY.MM.DD_HHMMSS.png)</option>
               <option value="source_suffix">源文件加下划线和英文后缀 (原名_hidden.png)</option>
             </select>
-            <label id="autoSaveLabel" class="checkbox-label is-disabled" title="需先在安全上下文中选择保存路径方可勾选；单图解析成功后自动无覆盖保存里图">
+            <label id="autoSaveLabel" class="checkbox-label is-disabled dir-picker-only" title="需先在安全上下文中选择保存路径方可勾选；单图解析成功后自动无覆盖保存里图">
               <input id="autoSaveHiddenCheck" type="checkbox" disabled />
               <span>自动保存里图</span>
             </label>
@@ -618,15 +621,15 @@
     </footer>
   </div>
 
-  <!-- 全部使用本地传统 defer 脚本（禁止 type="module"，确保 file:// 双击零报错；附加 ?v=2.5.4 防缓存） -->
-  <script defer src="libs/pako.min.js?v=2.5.4" data-worker-bundle="pako"></script>
-  <script defer src="libs/jszip.min.js?v=2.5.4"></script>
-  <script defer src="js/png-codec.js?v=2.5.4" data-worker-bundle="png-codec"></script>
-  <script defer src="js/hidden-protector.js?v=2.5.4" data-worker-bundle="hidden-protector"></script>
-  <script defer src="js/apng-engine.js?v=2.5.4" data-worker-bundle="apng-engine"></script>
-  <script defer src="js/stickers-manifest.js?v=2.5.4"></script>
-  <script defer src="js/sticker-editor.js?v=2.5.4"></script>
-  <script defer src="js/tour.js?v=2.5.4"></script>
-  <script defer src="js/app.js?v=2.5.4"></script>
+  <!-- 全部使用本地传统 defer 脚本（禁止 type="module"，确保 file:// 双击零报错；附加 ?v=2.5.5 防缓存） -->
+  <script defer src="libs/pako.min.js?v=2.5.5" data-worker-bundle="pako"></script>
+  <script defer src="libs/jszip.min.js?v=2.5.5"></script>
+  <script defer src="js/png-codec.js?v=2.5.5" data-worker-bundle="png-codec"></script>
+  <script defer src="js/hidden-protector.js?v=2.5.5" data-worker-bundle="hidden-protector"></script>
+  <script defer src="js/apng-engine.js?v=2.5.5" data-worker-bundle="apng-engine"></script>
+  <script defer src="js/stickers-manifest.js?v=2.5.5"></script>
+  <script defer src="js/sticker-editor.js?v=2.5.5"></script>
+  <script defer src="js/tour.js?v=2.5.5"></script>
+  <script defer src="js/app.js?v=2.5.5"></script>
 </body>
 </html>

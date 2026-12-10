@@ -1,5 +1,5 @@
 /* ============================================================================
- * APNG 伪装与去伪装工具 v2.5.4 - 原生 6 步交互式实操引导引擎
+ * APNG 伪装与去伪装工具 v2.5.5 - 原生 6 步交互式实操引导引擎
  * 特点：
  *   - 零外部依赖，传统 IIFE 封装（window.APNGCloak.Tour），100% 兼容离线单文件与 file://
  *   - 通过独立的 data-tour 属性解耦定位，单一配置数组集中管理 6 步流程，缺失目标自动跳过不报错
@@ -25,9 +25,11 @@
   const SCROLL_MIN_MS = 260;
   const SCROLL_MAX_MS = 420;
   const RESIZE_GUARD_MS = 150;
+  const MOBILE_LAYOUT_MAX_WIDTH = 640;
 
   /**
-   * 6 步实操引导单一配置数组（与页面坐标完全解耦，仅依赖 data-tour 语义标记）。
+   * 6 步实操引导单一配置数组（与页面坐标完全解耦，仅依赖语义标记；
+   * 手机端 <=640px 优先应用 mobileTarget / mobileText，确保自上而下单块连续顺滑滚屏）。
    */
   const TOUR_STEPS = [
     {
@@ -37,14 +39,14 @@
       media: [
         {
           assetKey: "full",
-          fallbackSrc: "assets/demo_full.png?v=2.5.4",
+          fallbackSrc: "assets/demo_full.png?v=2.5.5",
           label: "整图伪装",
           desc: "用表图整张盖住里图",
           alt: "整图伪装示意图",
         },
         {
           assetKey: "sticker",
-          fallbackSrc: "assets/demo_sticker.png?v=2.5.4",
+          fallbackSrc: "assets/demo_sticker.png?v=2.5.5",
           label: "贴图伪装",
           desc: "用贴图局部盖住里图",
           alt: "贴图伪装示意图",
@@ -64,6 +66,7 @@
     {
       id: "sticker-workspace",
       target: '[data-tour="sticker-workspace"]',
+      mobileTarget: ".section-header-editor, .sticker-canvas-wrap, .sticker-toolbar",
       secondaryTarget: '[data-tour="mode-sticker-btn"]',
       requiredMode: "sticker",
       title: "贴图伪装",
@@ -73,8 +76,10 @@
     {
       id: "controls",
       target: '[data-tour="controls"]',
+      mobileTarget: ".cloak-action-block",
       title: "参数与一键生成",
       text: "默认已是推荐配置，直接点「执行生成」即可；想调整表图提示字的大小位置，可在这里展开修改。",
+      mobileText: "默认已是推荐配置，直接点「执行生成」即可；想改表图提示字或防护参数，可在下方预览区下面展开设置。",
       preferPlacement: "top",
     },
     {
@@ -238,19 +243,60 @@
     return merged;
   }
 
-  function getTargetCutouts(selector, pad) {
-    if (!selector) return [];
-    let el = null;
-    try {
-      el = document.querySelector(selector);
-    } catch (_err) {
-      return [];
+  function isMobileTourLayout() {
+    const vw = document.documentElement.clientWidth || root.innerWidth || 360;
+    return vw <= MOBILE_LAYOUT_MAX_WIDTH;
+  }
+
+  function resolveStepTarget(step) {
+    if (!step) return null;
+    if (isMobileTourLayout() && step.mobileTarget) {
+      return step.mobileTarget;
     }
-    if (!el) return [];
+    return step.target || null;
+  }
+
+  function resolveStepText(step) {
+    if (!step) return "";
+    if (isMobileTourLayout() && typeof step.mobileText === "string") {
+      return step.mobileText;
+    }
+    return step.text || "";
+  }
+
+  function getTargetCutouts(targetSpec, pad) {
+    if (!targetSpec) return [];
+    const selectors = Array.isArray(targetSpec) ? targetSpec : [targetSpec];
+    const isMultiSelector =
+      Array.isArray(targetSpec) ||
+      (typeof targetSpec === "string" && targetSpec.indexOf(",") >= 0);
+
+    const matchedEls = [];
+    for (let s = 0; s < selectors.length; s++) {
+      const sel = selectors[s];
+      if (!sel || typeof sel !== "string") continue;
+      let nodeList = null;
+      try {
+        nodeList = document.querySelectorAll(sel);
+      } catch (_err) {
+        continue;
+      }
+      for (let i = 0; i < nodeList.length; i++) {
+        if (matchedEls.indexOf(nodeList[i]) === -1) {
+          matchedEls.push(nodeList[i]);
+        }
+      }
+    }
+
+    if (matchedEls.length === 0) return [];
     const boxes = [];
-    collectVisibleBoxes(el, boxes);
+    for (let i = 0; i < matchedEls.length; i++) {
+      collectVisibleBoxes(matchedEls[i], boxes);
+    }
     if (boxes.length === 0) return [];
-    const merged = mergeAdjacentBoxes(boxes);
+
+    // 多选择器组合（逗号分隔或数组）强制合并为单个连续高亮矩形框
+    const merged = isMultiSelector ? [unionRects(boxes)] : mergeAdjacentBoxes(boxes);
     const vw = document.documentElement.clientWidth || root.innerWidth || 360;
     const p = typeof pad === "number" ? pad : CUTOUT_PAD;
     return merged.map(function (b) {
@@ -313,6 +359,7 @@
     const canStart = typeof opts.canStart === "function" ? opts.canStart : function () { return true; };
     const beforeStart = typeof opts.beforeStart === "function" ? opts.beforeStart : function () {};
     const onComplete = typeof opts.onComplete === "function" ? opts.onComplete : null;
+    const onClose = typeof opts.onClose === "function" ? opts.onClose : null;
 
     let isActive = false;
     let currentIndex = -1;
@@ -421,7 +468,7 @@
       skipBtn.className = "tour-skip-btn";
       skipBtn.textContent = "跳过教程";
       skipBtn.addEventListener("click", function () {
-        close(true, { completed: false });
+        close(true, { completed: false, reason: "skip" });
       });
 
       header.appendChild(titleGroup);
@@ -463,7 +510,7 @@
       nextBtn.addEventListener("click", function () {
         if (!isActive) return;
         if (currentIndex >= TOUR_STEPS.length - 1) {
-          close(true, { completed: true });
+          close(true, { completed: true, reason: "complete" });
         } else {
           goToStep(currentIndex + 1, 1);
         }
@@ -658,7 +705,7 @@
       bodyEl.innerHTML = "";
 
       const hasMedia = Array.isArray(step.media) && step.media.length > 0;
-      const isCentered = !step.target;
+      const isCentered = !resolveStepTarget(step);
       popoverEl.classList.toggle("is-media-step", hasMedia);
       popoverEl.classList.toggle("is-centered", isCentered);
 
@@ -706,10 +753,11 @@
         bodyEl.appendChild(grid);
       }
 
-      if (step.text) {
+      const resolvedText = resolveStepText(step);
+      if (resolvedText) {
         const p = document.createElement("p");
         p.className = "tour-desc";
-        p.textContent = step.text;
+        p.textContent = resolvedText;
         bodyEl.appendChild(p);
       }
 
@@ -866,12 +914,13 @@
         setPopoverInstant(true);
       }
       const step = TOUR_STEPS[currentIndex];
-      if (!step.target) {
+      const stepTarget = resolveStepTarget(step);
+      if (!stepTarget) {
         clearCutouts();
         positionPopoverCentered();
         return;
       }
-      const primaryCutouts = getTargetCutouts(step.target, CUTOUT_PAD);
+      const primaryCutouts = getTargetCutouts(stepTarget, CUTOUT_PAD);
       if (primaryCutouts.length === 0) {
         clearCutouts();
         positionPopoverCentered();
@@ -1048,7 +1097,8 @@
     function revealAfterScroll(step, index, token) {
       if (!isActive || token !== stepToken) return;
 
-      const primaryCutouts = step.target ? getTargetCutouts(step.target, CUTOUT_PAD) : [];
+      const stepTarget = resolveStepTarget(step);
+      const primaryCutouts = stepTarget ? getTargetCutouts(stepTarget, CUTOUT_PAD) : [];
       const secondaryCutouts = step.secondaryTarget
         ? getVisibleSecondaryCutouts(step.secondaryTarget)
         : [];
@@ -1058,7 +1108,7 @@
 
       // 隐藏状态下先瞬时摆放到准确坐标并提交布局，再恢复过渡并柔和淡入（180ms）
       setPopoverInstant(true);
-      if (step.target && primaryCutouts.length > 0) {
+      if (stepTarget && primaryCutouts.length > 0) {
         renderCutoutsImmediate(primaryCutouts, secondaryCutouts);
         positionPopoverForCutouts(step, primaryCutouts, secondaryCutouts);
       } else {
@@ -1106,7 +1156,8 @@
         if (!isActive || token !== stepToken) return;
 
         // 第 6 步（无目标居中卡片）：柔和消隐高亮框并平滑居中展示
-        if (!step.target) {
+        const stepTarget = resolveStepTarget(step);
+        if (!stepTarget) {
           currentIndex = index;
           clearCutouts();
           renderStepContent(step, index);
@@ -1125,7 +1176,7 @@
         }
 
         // 找不到目标（或目标不可见）时自动跳过当前步，绝不报错卡死
-        const primaryCutouts = getTargetCutouts(step.target, CUTOUT_PAD);
+        const primaryCutouts = getTargetCutouts(stepTarget, CUTOUT_PAD);
         if (primaryCutouts.length === 0) {
           const nextIdx = index + dir;
           if (nextIdx >= 0 && nextIdx < TOUR_STEPS.length) {
@@ -1211,7 +1262,7 @@
       if (ev.key === "Escape") {
         ev.preventDefault();
         ev.stopPropagation();
-        close(true, { completed: false });
+        close(true, { completed: false, reason: "esc" });
       }
     }
 
@@ -1251,6 +1302,7 @@
     function close(markDone, closeOpts) {
       if (!isActive) return;
       const completed = Boolean(closeOpts && closeOpts.completed);
+      const reason = (closeOpts && closeOpts.reason) || (completed ? "complete" : "close");
       isActive = false;
       stepToken++;
       cancelCutoutTween();
@@ -1295,8 +1347,15 @@
         modeRestored = true;
       }
 
-      if (completed && onComplete) {
-        onComplete({ modeRestored: modeRestored });
+      const exitInfo = {
+        reason: reason,
+        completed: completed,
+        modeRestored: modeRestored,
+      };
+      if (onClose) {
+        onClose(exitInfo);
+      } else if (completed && onComplete) {
+        onComplete(exitInfo);
       }
     }
 
