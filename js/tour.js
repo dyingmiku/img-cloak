@@ -1,5 +1,5 @@
 /* ============================================================================
- * APNG 伪装与去伪装工具 v2.5.6 - 原生 6 步交互式实操引导引擎
+ * APNG 伪装与去伪装工具 v2.5.7 - 原生 6 步交互式实操引导引擎
  * 特点：
  *   - 零外部依赖，传统 IIFE 封装（window.APNGCloak.Tour），100% 兼容离线单文件与 file://
  *   - 通过独立的 data-tour 属性解耦定位，单一配置数组集中管理 6 步流程，缺失目标自动跳过不报错
@@ -39,14 +39,14 @@
       media: [
         {
           assetKey: "full",
-          fallbackSrc: "assets/demo_full.png?v=2.5.6",
+          fallbackSrc: "assets/demo_full.png?v=2.5.7",
           label: "整图伪装",
           desc: "用表图整张盖住里图",
           alt: "整图伪装示意图",
         },
         {
           assetKey: "sticker",
-          fallbackSrc: "assets/demo_sticker.png?v=2.5.6",
+          fallbackSrc: "assets/demo_sticker.png?v=2.5.7",
           label: "贴图伪装",
           desc: "用贴图局部盖住里图",
           alt: "贴图伪装示意图",

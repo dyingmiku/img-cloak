@@ -1,5 +1,5 @@
 /* ============================================================================
- * APNG 伪装与去伪装工具 v2.4 - 贴图伪装（高级微调）实时编辑画布
+ * APNG 伪装与去伪装工具 v2.5.7 - 贴图伪装（高级微调）实时编辑画布
  * 升级特性：
  *   - 自动裁切贴纸多余透明留白（Alpha > 8 最小外接矩形 + 2px 抗锯齿余量），选框与手柄紧贴实体
  *   - 独立多贴图混搭：每个贴纸实例独立保存图片源、坐标、缩放、旋转、翻转与纯白描边粗细
@@ -235,6 +235,8 @@
     c.width = srcCanvas.width;
     c.height = srcCanvas.height;
     const ctx = c.getContext("2d");
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
     ctx.drawImage(srcCanvas, 0, 0);
     ctx.globalCompositeOperation = "source-in";
     ctx.fillStyle = "#FFFFFF";
@@ -306,17 +308,26 @@
     let viewHeight = 0;
     let imageRect = { x: 0, y: 0, w: 0, h: 0, scale: 1 };
 
-    // 实时预览描边缓存（LRU，上限 28 项，保证 60fps 流畅拖动）
+    // 实时预览描边缓存（按物理像素分辨率缓存，适配 3x 高分屏避免缩成小图再放大发糊；LRU 上限 28 项）
     const strokeCache = new Map();
     const MAX_STROKE_CACHE = 28;
+    const MAX_PREVIEW_STROKE_EDGE = 1536;
 
-    function getCachedPreviewStroked(item, sw, sh, dispRadius) {
+    function getCachedPreviewStroked(item, sw, sh, dispRadius, dpr) {
       if (dispRadius < 0.4) {
-        return { canvas: item.canvas, pad: 0 };
+        return { canvas: item.canvas, padCss: 0 };
       }
-      const qW = Math.max(1, Math.round(sw));
-      const qH = Math.max(1, Math.round(sh));
-      const qR = Math.round(dispRadius * 2) / 2;
+      const effDpr = Math.max(1, Number(dpr) || 1);
+      const rawPhysW = Math.max(1, sw * effDpr);
+      const rawPhysH = Math.max(1, sh * effDpr);
+      const limitScale =
+        Math.max(rawPhysW, rawPhysH) > MAX_PREVIEW_STROKE_EDGE
+          ? MAX_PREVIEW_STROKE_EDGE / Math.max(rawPhysW, rawPhysH)
+          : 1;
+      const cacheScale = effDpr * limitScale;
+      const qW = Math.max(1, Math.round(sw * cacheScale));
+      const qH = Math.max(1, Math.round(sh * cacheScale));
+      const qR = Math.round(dispRadius * cacheScale * 2) / 2;
       const cacheKey = item.sourceKey + "|" + qW + "x" + qH + "|r" + qR;
       const hit = strokeCache.get(cacheKey);
       if (hit) return hit;
@@ -329,12 +340,16 @@
         qR,
         false
       );
+      const entry = {
+        canvas: built.canvas,
+        padCss: built.pad / cacheScale,
+      };
       if (strokeCache.size >= MAX_STROKE_CACHE) {
         const firstKey = strokeCache.keys().next().value;
         strokeCache.delete(firstKey);
       }
-      strokeCache.set(cacheKey, built);
-      return built;
+      strokeCache.set(cacheKey, entry);
+      return entry;
     }
 
     function normalizeSource(source) {
@@ -818,6 +833,8 @@
       ctx.setLineDash([]);
 
       if (dropPreview.canvas) {
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = "high";
         ctx.globalAlpha = 0.72;
         const aspect = dropPreview.canvas.width / Math.max(1, dropPreview.canvas.height);
         let pw = 52;
@@ -842,9 +859,10 @@
 
     function syncCanvasSize() {
       const rect = canvas.getBoundingClientRect();
-      const cw = Math.max(1, Math.floor(rect.width));
-      const ch = Math.max(1, Math.floor(rect.height));
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const cw = Math.max(1, rect.width);
+      const ch = Math.max(1, rect.height);
+      // 适配主流手机 3x 高分屏，消除 CSS 尺寸与物理缓冲失配引起的糊边
+      const dpr = Math.min(window.devicePixelRatio || 1, 3);
       const targetW = Math.max(1, Math.round(cw * dpr));
       const targetH = Math.max(1, Math.round(ch * dpr));
       if (canvas.width !== targetW || canvas.height !== targetH) {
@@ -853,17 +871,22 @@
       }
       viewWidth = cw;
       viewHeight = ch;
-      return dpr;
+      return {
+        dpr: dpr,
+        scaleX: targetW / cw,
+        scaleY: targetH / ch,
+      };
     }
 
     function render() {
       if (!canvas) return;
-      const dpr = syncCanvasSize();
+      const metrics = syncCanvasSize();
+      const dpr = metrics.dpr;
       const ctx = canvas.getContext("2d");
       if (!ctx) return;
 
       ctx.save();
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.setTransform(metrics.scaleX, 0, 0, metrics.scaleY, 0, 0);
       ctx.clearRect(0, 0, viewWidth, viewHeight);
 
       if (!baseCanvas) {
@@ -877,18 +900,20 @@
         return;
       }
 
-      // 棋盘格 + 里图
+      // 棋盘格 + 里图（显式开启高质量平滑缩放）
       drawCheckerboard(ctx, imageRect.x, imageRect.y, imageRect.w, imageRect.h);
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = "high";
       ctx.drawImage(baseCanvas, imageRect.x, imageRect.y, imageRect.w, imageRect.h);
 
-      // 贴纸层（严格裁切于里图 内，所见即所得）
+      // 贴纸层（严格裁切于里图内，按物理像素分辨率高清绘制，所见即所得）
       if (stickers.length > 0) {
         ctx.save();
         ctx.beginPath();
         ctx.rect(imageRect.x, imageRect.y, imageRect.w, imageRect.h);
         ctx.clip();
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = "high";
         for (let i = 0; i < stickers.length; i++) {
           const item = stickers[i];
           const g = getStickerGeometry(item);
@@ -898,19 +923,21 @@
             item.strokeWidth
           );
           const dispStrokePx = baseStrokePx * imageRect.scale;
-          const stroked = getCachedPreviewStroked(item, g.sw, g.sh, dispStrokePx);
+          const stroked = getCachedPreviewStroked(item, g.sw, g.sh, dispStrokePx, dpr);
 
           ctx.save();
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = "high";
           ctx.translate(g.sx, g.sy);
           ctx.rotate(g.rad);
           if (item.flipX) ctx.scale(-1, 1);
-          if (stroked.pad > 0) {
+          if (stroked.padCss > 0) {
             ctx.drawImage(
               stroked.canvas,
-              -g.actualHw - stroked.pad,
-              -g.actualHh - stroked.pad,
-              g.sw + stroked.pad * 2,
-              g.sh + stroked.pad * 2
+              -g.actualHw - stroked.padCss,
+              -g.actualHh - stroked.padCss,
+              g.sw + stroked.padCss * 2,
+              g.sh + stroked.padCss * 2
             );
           } else {
             ctx.drawImage(item.canvas, -g.actualHw, -g.actualHh, g.sw, g.sh);
@@ -1251,8 +1278,14 @@
         render();
       });
       ro.observe(canvas);
+      if (canvas.parentElement) {
+        ro.observe(canvas.parentElement);
+      }
     }
     window.addEventListener("resize", render);
+    window.addEventListener("orientationchange", function () {
+      setTimeout(render, 120);
+    });
 
     // ---- 外部拖拽预设贴图精准投放 API ----
     function screenPointToCanvasInfo(clientX, clientY) {
