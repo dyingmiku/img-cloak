@@ -1,5 +1,5 @@
 /* ============================================================================
- * APNG 伪装与去伪装工具 v2.5.5 - 前端交互与工作流控制器
+ * APNG 伪装与去伪装工具 v2.5.6 - 前端交互与工作流控制器
  * 特点：
  *   - 传统 IIFE 封装（无 ES module，file:// 双击零报错）
  *   - Blob Web Worker（单文件版与 https 版自动启用）+ 失败平滑降级为主线程异步分片
@@ -1316,6 +1316,7 @@
     const lastUpdateEl = document.getElementById("statLastUpdate");
     const onlineGroupEl = document.getElementById("statOnlineGroup");
     const visitCountEl = document.getElementById("statVisitCount");
+    const generatedAnchorEl = document.getElementById("statGeneratedAnchor");
     const generatedCountEl = document.getElementById("statGeneratedCount");
 
     const protocol =
@@ -1330,9 +1331,24 @@
       FALLBACK_LAST_UPDATED_TS;
     const lastUpdatedMs = Date.parse(lastUpdatedIso);
 
+    const STEP_INCREMENT_MS = 170;
     let statsLoaded = false;
     let lastVisitRaw = 0;
     let lastGeneratedRaw = 0;
+    let displayedGeneratedTotal = 0;
+    let targetGeneratedTotal = 0;
+    let stepTimerId = 0;
+    let tickPopCleanupTimer = 0;
+
+    function prefersReducedMotion() {
+      try {
+        return Boolean(
+          window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches
+        );
+      } catch (_err) {
+        return false;
+      }
+    }
 
     function renderDurations() {
       const now = Date.now();
@@ -1344,15 +1360,80 @@
       }
     }
 
-    function renderOnlineCounts() {
+    function triggerGeneratedTickBounce() {
+      if (!generatedCountEl || prefersReducedMotion()) return;
+      if (tickPopCleanupTimer) {
+        clearTimeout(tickPopCleanupTimer);
+        tickPopCleanupTimer = 0;
+      }
+      generatedCountEl.classList.remove("is-tick-up");
+      void generatedCountEl.offsetWidth;
+      generatedCountEl.classList.add("is-tick-up");
+      tickPopCleanupTimer = setTimeout(function () {
+        tickPopCleanupTimer = 0;
+        generatedCountEl.classList.remove("is-tick-up");
+      }, 160);
+    }
+
+    function spawnGeneratedDeltaFloat(delta) {
+      if (!generatedAnchorEl || !statsLoaded || delta <= 0 || prefersReducedMotion()) return;
+      const badge = document.createElement("span");
+      badge.className = "stat-delta-float";
+      badge.setAttribute("aria-hidden", "true");
+      badge.textContent = "+" + delta;
+      generatedAnchorEl.appendChild(badge);
+      let removed = false;
+      const removeBadge = function () {
+        if (removed) return;
+        removed = true;
+        if (badge.parentNode) {
+          badge.parentNode.removeChild(badge);
+        }
+      };
+      badge.addEventListener("animationend", removeBadge);
+      setTimeout(removeBadge, 1080);
+    }
+
+    function pumpGeneratedStepIncrement() {
+      if (stepTimerId || !statsLoaded) return;
+      if (displayedGeneratedTotal >= targetGeneratedTotal) return;
+
+      if (prefersReducedMotion()) {
+        displayedGeneratedTotal = targetGeneratedTotal;
+        if (generatedCountEl) {
+          generatedCountEl.textContent = displayedGeneratedTotal.toLocaleString();
+        }
+        return;
+      }
+
+      const tickOnce = function () {
+        stepTimerId = 0;
+        if (!statsLoaded || displayedGeneratedTotal >= targetGeneratedTotal) return;
+        displayedGeneratedTotal += 1;
+        if (generatedCountEl) {
+          generatedCountEl.textContent = displayedGeneratedTotal.toLocaleString();
+          triggerGeneratedTickBounce();
+        }
+        if (displayedGeneratedTotal < targetGeneratedTotal) {
+          stepTimerId = setTimeout(tickOnce, STEP_INCREMENT_MS);
+        }
+      };
+
+      // 首次跳字在生成后立即清脆响应，随后保持统一节奏逐个 +1 递增
+      tickOnce();
+    }
+
+    function renderInitialOnlineCounts() {
       if (!statsLoaded || !onlineGroupEl) return;
       const totalVisits = VISIT_BASE_OFFSET + lastVisitRaw;
       const totalGenerated = GENERATED_BASE_OFFSET + lastGeneratedRaw;
+      displayedGeneratedTotal = totalGenerated;
+      targetGeneratedTotal = totalGenerated;
       if (visitCountEl) {
         visitCountEl.textContent = totalVisits.toLocaleString();
       }
       if (generatedCountEl) {
-        generatedCountEl.textContent = totalGenerated.toLocaleString();
+        generatedCountEl.textContent = displayedGeneratedTotal.toLocaleString();
       }
       onlineGroupEl.classList.remove("is-hidden");
     }
@@ -1439,7 +1520,7 @@
           lastVisitRaw = values[0];
           lastGeneratedRaw = values[1];
           statsLoaded = true;
-          renderOnlineCounts();
+          renderInitialOnlineCounts();
         })
         .catch(function () {
           // 请求失败或超时时保持右侧访问/生成区隐藏，绝不露出未拉取的基数
@@ -1458,6 +1539,14 @@
       const hits = Math.min(Math.max(0, Math.floor(Number(count) || 0)), BATCH_REPORT_CAP);
       if (hits <= 0) return;
 
+      // 仅在本次会话实际生成上涨且统计已就绪时触发：右上角飘出 +N 浮标 + 匀速逐一 +1 递增
+      if (statsLoaded) {
+        const baseTarget = Math.max(targetGeneratedTotal, displayedGeneratedTotal);
+        targetGeneratedTotal = baseTarget + hits;
+        spawnGeneratedDeltaFloat(hits);
+        pumpGeneratedStepIncrement();
+      }
+
       // 后台异步节流上报，绝不阻塞预览、目录保存或 ZIP 下载
       (async function () {
         for (let i = 0; i < hits; i++) {
@@ -1469,7 +1558,11 @@
               lastGeneratedRaw += 1;
             }
             if (statsLoaded) {
-              renderOnlineCounts();
+              const serverTotal = GENERATED_BASE_OFFSET + lastGeneratedRaw;
+              if (serverTotal > targetGeneratedTotal) {
+                targetGeneratedTotal = serverTotal;
+                pumpGeneratedStepIncrement();
+              }
             }
           } catch (_err) {
             // 静默终止本批后续上报，避免触发网络报错或限流重试风暴

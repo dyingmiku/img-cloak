@@ -382,11 +382,12 @@
         const hasBase = Boolean(baseCanvas);
         emptyEl.classList.toggle("is-hidden", hasBase);
         if (!hasBase) {
+          const emptySubEl = emptyEl.querySelector(".image-placeholder") || emptyEl;
           if (pendingSource) {
-            emptyEl.textContent =
+            emptySubEl.textContent =
               "已选贴图「" + pendingSource.name + "」，请先导入里图";
           } else {
-            emptyEl.textContent = "请先导入里图，再从上方贴图库点击或拖入贴图";
+            emptySubEl.textContent = "请先导入里图，再从上方贴图库点击或拖入贴图";
           }
         }
       }

@@ -1,5 +1,5 @@
 /* ============================================================================
- * 凯酱 APNG伪装与去伪装工具 v2.5.5 - 轻二次元 / 清新樱花粉双色主题样式表
+ * 凯酱 APNG伪装与去伪装工具 v2.5.6 - 轻二次元 / 清新樱花粉双色主题样式表
  *   - 左侧伪装模块：樱花粉 / 莓果粉主调 (#F472B6 -> #EC4899)
  *   - 右侧去伪装模块：清新青绿 / 天蓝主调 (#34D399 / #0EA5E9)
  *   - 自定义站点 Logo + 高对比度图片框层级，100% 纯离线零外部依赖
@@ -2168,10 +2168,70 @@ button:disabled {
   display: none;
 }
 
+.stat-num-anchor {
+  position: relative;
+  display: inline-block;
+}
+
 .stat-num {
+  display: inline-block;
   color: var(--sakura-600);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
+}
+
+@keyframes statNumTickUp {
+  0% {
+    transform: translateY(3px) scale(0.96);
+    color: var(--sakura-500);
+  }
+  55% {
+    transform: translateY(-1.5px) scale(1.06);
+    color: var(--sakura-500);
+  }
+  100% {
+    transform: translateY(0) scale(1);
+    color: var(--sakura-600);
+  }
+}
+
+.stat-num.is-tick-up {
+  animation: statNumTickUp 155ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes statDeltaFloatUp {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 4px, 0) scale(0.86);
+  }
+  18% {
+    opacity: 1;
+    transform: translate3d(0, -4px, 0) scale(1);
+  }
+  75% {
+    opacity: 0.92;
+    transform: translate3d(0, -14px, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, -21px, 0) scale(0.96);
+  }
+}
+
+.stat-delta-float {
+  position: absolute;
+  left: calc(100% + 2px);
+  top: -8px;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--sakura-500);
+  text-shadow: 0 1px 4px rgba(236, 72, 153, 0.28);
+  pointer-events: none;
+  white-space: nowrap;
+  z-index: 5;
+  will-change: transform, opacity;
+  animation: statDeltaFloatUp 1000ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .stat-sep {
@@ -2229,7 +2289,7 @@ button:disabled {
     gap: 10px;
   }
 
-  /* 手机端顶栏双行紧凑化：第1行 Logo+标题+v2.5.5 同行不折行；第2行 反馈+GitHub+QQ 同行不折行 */
+  /* 手机端顶栏双行紧凑化：第1行 Logo+标题+v2.5.6 同行不折行；第2行 反馈+GitHub+QQ 同行不折行 */
   .top-bar {
     flex-direction: column;
     align-items: stretch;
@@ -2422,6 +2482,11 @@ button:disabled {
   .panel-cloak .cloak-inputs-col .section-header {
     min-height: 24px;
     gap: 4px;
+  }
+
+  /* 手机端精简「表图 / 贴图 / 里图」标题行：隐藏问号图标，电脑端完整保留 */
+  .panel-cloak .cloak-inputs-col .help-tip {
+    display: none !important;
   }
 
   .panel-cloak .cloak-inputs-col .btn-mini {
@@ -2675,7 +2740,16 @@ body.is-tour-open .mode-switch-bar {
   will-change: transform, opacity;
 }
 
-/* 第 2/3 步顶部模式切换按钮的独立 fixed 轻量次级高亮环 */
+/* 第 2/3 步顶部模式切换按钮的独立 fixed 轻量次级高亮环（200ms 柔和淡入 + 轻盈呼吸） */
+@keyframes tourSecondaryFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
 @keyframes tourSecondaryGlow {
   0%,
   100% {
@@ -2703,6 +2777,12 @@ body.is-tour-open .mode-switch-bar {
   box-sizing: border-box;
   will-change: transform, opacity;
   animation: tourSecondaryGlow 1.9s ease-in-out infinite;
+}
+
+.tour-secondary-ring.is-secondary-entering {
+  animation:
+    tourSecondaryFadeIn 200ms ease-out both,
+    tourSecondaryGlow 1.9s ease-in-out 200ms infinite;
 }
 
 .tour-popover {
@@ -2757,7 +2837,7 @@ body.is-tour-open .mode-switch-bar {
   padding: 16px 18px 15px;
 }
 
-/* 气泡指向箭头 */
+/* 气泡指向箭头（支持同屏切换平滑位移） */
 .tour-arrow {
   position: absolute;
   width: 12px;
@@ -2767,6 +2847,13 @@ body.is-tour-open .mode-switch-bar {
   border-top: 1.5px solid var(--sakura-200);
   pointer-events: none;
   display: none;
+  transition:
+    left 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    top 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.tour-popover.is-instant .tour-arrow {
+  transition: none;
 }
 
 .tour-popover[data-placement="bottom"] .tour-arrow {
@@ -2852,6 +2939,17 @@ body.is-tour-open .mode-switch-bar {
   color: var(--sakura-700);
 }
 
+@keyframes tourBodySwapIn {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 .tour-body {
   display: flex;
   flex-direction: column;
@@ -2859,6 +2957,10 @@ body.is-tour-open .mode-switch-bar {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
+}
+
+.tour-body.is-body-entering {
+  animation: tourBodySwapIn 160ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .tour-desc {
@@ -3255,7 +3357,11 @@ body.is-tour-open .mode-switch-bar {
   .tour-spotlight-ring,
   .tour-secondary-ring,
   .tour-popover,
-  .tour-dot {
+  .tour-arrow,
+  .tour-body,
+  .tour-dot,
+  .stat-num.is-tick-up,
+  .stat-delta-float {
     animation: none !important;
     transition: none !important;
   }

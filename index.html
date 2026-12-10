@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>凯酱 APNG图片伪装工具 v2.5.5</title>
-  <link rel="icon" type="image/png" href="logo.png?v=2.5.5" />
-  <link rel="apple-touch-icon" href="logo.png?v=2.5.5" />
-  <link rel="stylesheet" href="style.css?v=2.5.5" />
+  <title>凯酱 APNG图片伪装工具 v2.5.6</title>
+  <link rel="icon" type="image/png" href="logo.png?v=2.5.6" />
+  <link rel="apple-touch-icon" href="logo.png?v=2.5.6" />
+  <link rel="stylesheet" href="style.css?v=2.5.6" />
   <script>
     (function (w) {
       "use strict";
@@ -50,10 +50,10 @@
     <header class="top-bar">
       <h1 class="app-title">
         <span class="brand-emblem">
-          <img class="brand-logo" src="logo.png?v=2.5.5" alt="IMG-Cloak Logo" width="28" height="28" />
+          <img class="brand-logo" src="logo.png?v=2.5.6" alt="IMG-Cloak Logo" width="28" height="28" />
         </span>
         <span class="app-title-text">凯酱 APNG图片伪装工具</span>
-        <span class="version-pill">v2.5.5<span class="hide-mobile"> 纯前端离线版</span></span>
+        <span class="version-pill">v2.5.6<span class="hide-mobile"> 纯前端离线版</span></span>
       </h1>
       <div class="top-bar-right">
         <span class="feedback-label"><span class="hide-mobile">功能/bug</span>反馈：</span>
@@ -258,7 +258,19 @@
               </div>
               <div class="sticker-canvas-wrap">
                 <canvas id="stickerEditorCanvas" class="sticker-canvas" tabindex="0" aria-label="贴图伪装实时编辑画布"></canvas>
-                <div id="stickerCanvasEmpty" class="sticker-canvas-empty">请先导入里图，再从上方贴图库点击或拖入贴图</div>
+                <div id="stickerCanvasEmpty" class="sticker-canvas-empty">
+                  <div class="placeholder-stack">
+                    <span class="placeholder-icon" aria-hidden="true">
+                      <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                        <rect x="3.5" y="4.5" width="17" height="15" rx="3" />
+                        <path d="M12 8.2l1.1 2.7 2.7 1.1-2.7 1.1-1.1 2.7-1.1-2.7-2.7-1.1 2.7-1.1L12 8.2z" />
+                        <circle cx="17.2" cy="8.5" r="0.9" fill="currentColor" stroke="none" />
+                      </svg>
+                    </span>
+                    <div class="placeholder-title">实时编辑画布</div>
+                    <div class="image-placeholder">请先导入里图，再从上方贴图库点击或拖入贴图</div>
+                  </div>
+                </div>
               </div>
               <div class="sticker-toolbar">
                 <div class="sticker-toolbar-left">
@@ -615,21 +627,21 @@
           <span class="stat-sep" aria-hidden="true">·</span>
           <span class="stat-item">累计访问 <strong id="statVisitCount" class="stat-num"></strong> 次</span>
           <span class="stat-sep" aria-hidden="true">·</span>
-          <span class="stat-item">已生成 <strong id="statGeneratedCount" class="stat-num"></strong> 张伪装图</span>
+          <span class="stat-item">已生成 <span id="statGeneratedAnchor" class="stat-num-anchor"><strong id="statGeneratedCount" class="stat-num"></strong></span> 张伪装图</span>
         </span>
       </span>
     </footer>
   </div>
 
-  <!-- 全部使用本地传统 defer 脚本（禁止 type="module"，确保 file:// 双击零报错；附加 ?v=2.5.5 防缓存） -->
-  <script defer src="libs/pako.min.js?v=2.5.5" data-worker-bundle="pako"></script>
-  <script defer src="libs/jszip.min.js?v=2.5.5"></script>
-  <script defer src="js/png-codec.js?v=2.5.5" data-worker-bundle="png-codec"></script>
-  <script defer src="js/hidden-protector.js?v=2.5.5" data-worker-bundle="hidden-protector"></script>
-  <script defer src="js/apng-engine.js?v=2.5.5" data-worker-bundle="apng-engine"></script>
-  <script defer src="js/stickers-manifest.js?v=2.5.5"></script>
-  <script defer src="js/sticker-editor.js?v=2.5.5"></script>
-  <script defer src="js/tour.js?v=2.5.5"></script>
-  <script defer src="js/app.js?v=2.5.5"></script>
+  <!-- 全部使用本地传统 defer 脚本（禁止 type="module"，确保 file:// 双击零报错；附加 ?v=2.5.6 防缓存） -->
+  <script defer src="libs/pako.min.js?v=2.5.6" data-worker-bundle="pako"></script>
+  <script defer src="libs/jszip.min.js?v=2.5.6"></script>
+  <script defer src="js/png-codec.js?v=2.5.6" data-worker-bundle="png-codec"></script>
+  <script defer src="js/hidden-protector.js?v=2.5.6" data-worker-bundle="hidden-protector"></script>
+  <script defer src="js/apng-engine.js?v=2.5.6" data-worker-bundle="apng-engine"></script>
+  <script defer src="js/stickers-manifest.js?v=2.5.6"></script>
+  <script defer src="js/sticker-editor.js?v=2.5.6"></script>
+  <script defer src="js/tour.js?v=2.5.6"></script>
+  <script defer src="js/app.js?v=2.5.6"></script>
 </body>
 </html>

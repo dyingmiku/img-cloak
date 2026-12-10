@@ -1,5 +1,5 @@
 /* ============================================================================
- * APNG 伪装与去伪装工具 v2.5.5 - 原生 6 步交互式实操引导引擎
+ * APNG 伪装与去伪装工具 v2.5.6 - 原生 6 步交互式实操引导引擎
  * 特点：
  *   - 零外部依赖，传统 IIFE 封装（window.APNGCloak.Tour），100% 兼容离线单文件与 file://
  *   - 通过独立的 data-tour 属性解耦定位，单一配置数组集中管理 6 步流程，缺失目标自动跳过不报错
@@ -39,14 +39,14 @@
       media: [
         {
           assetKey: "full",
-          fallbackSrc: "assets/demo_full.png?v=2.5.5",
+          fallbackSrc: "assets/demo_full.png?v=2.5.6",
           label: "整图伪装",
           desc: "用表图整张盖住里图",
           alt: "整图伪装示意图",
         },
         {
           assetKey: "sticker",
-          fallbackSrc: "assets/demo_sticker.png?v=2.5.5",
+          fallbackSrc: "assets/demo_sticker.png?v=2.5.6",
           label: "贴图伪装",
           desc: "用贴图局部盖住里图",
           alt: "贴图伪装示意图",
@@ -588,7 +588,7 @@
       activePrimaryRects = [];
     }
 
-    function applyRectToNodes(cut, ring, rect, radius, ringClassName) {
+    function applyRectToNodes(cut, ring, rect, radius, ringClassName, secondaryKey) {
       const w = Math.max(0, rect.width);
       const h = Math.max(0, rect.height);
       cut.setAttribute("x", rect.left.toFixed(2));
@@ -597,16 +597,31 @@
       cut.setAttribute("height", h.toFixed(2));
       cut.setAttribute("rx", String(radius));
       cut.setAttribute("ry", String(radius));
-      if (ring.className !== ringClassName) {
+
+      const prevClass = ring.className;
+      const prevKey = ring.getAttribute("data-secondary-key") || "";
+      const nextKey = secondaryKey || "";
+      if (prevClass !== ringClassName) {
         ring.className = ringClassName;
       }
+      if (ringClassName === "tour-secondary-ring") {
+        ring.setAttribute("data-secondary-key", nextKey);
+        if (prevClass !== ringClassName || (nextKey && prevKey && prevKey !== nextKey)) {
+          ring.classList.remove("is-secondary-entering");
+          void ring.offsetWidth;
+          ring.classList.add("is-secondary-entering");
+        }
+      } else {
+        ring.removeAttribute("data-secondary-key");
+      }
+
       ring.style.transform =
         "translate3d(" + rect.left.toFixed(2) + "px, " + rect.top.toFixed(2) + "px, 0)";
       ring.style.width = w.toFixed(2) + "px";
       ring.style.height = h.toFixed(2) + "px";
     }
 
-    function renderCutoutsImmediate(primaryRects, secondaryRects) {
+    function renderCutoutsImmediate(primaryRects, secondaryRects, secondaryKey) {
       const svgNS = "http://www.w3.org/2000/svg";
       const pList = primaryRects || [];
       const sList = secondaryRects || [];
@@ -642,10 +657,17 @@
 
       let idx = 0;
       for (let i = 0; i < pList.length; i++, idx++) {
-        applyRectToNodes(existingCuts[idx], existingRings[idx], pList[i], 14, "tour-spotlight-ring");
+        applyRectToNodes(existingCuts[idx], existingRings[idx], pList[i], 14, "tour-spotlight-ring", "");
       }
       for (let i = 0; i < sList.length; i++, idx++) {
-        applyRectToNodes(existingCuts[idx], existingRings[idx], sList[i], 11, "tour-secondary-ring");
+        applyRectToNodes(
+          existingCuts[idx],
+          existingRings[idx],
+          sList[i],
+          11,
+          "tour-secondary-ring",
+          secondaryKey || ""
+        );
       }
       activePrimaryRects = pList.map(cloneRect);
     }
@@ -654,7 +676,7 @@
      * 同屏/近距离步骤切换时，使用 rAF 逐帧同步插值 SVG Mask 挖空与高亮环位置/尺寸，
      * 杜绝暗色挖空与樱花粉边框不同步的问题。
      */
-    function animatePrimaryCutouts(fromRects, toRects, secondaryRects, token) {
+    function animatePrimaryCutouts(fromRects, toRects, secondaryRects, token, secondaryKey) {
       cancelCutoutTween();
       if (
         prefersReducedMotion() ||
@@ -663,7 +685,7 @@
         fromRects.length !== 1 ||
         toRects.length !== 1
       ) {
-        renderCutoutsImmediate(toRects, secondaryRects);
+        renderCutoutsImmediate(toRects, secondaryRects, secondaryKey);
         return;
       }
 
@@ -686,13 +708,13 @@
         };
         cur.right = cur.left + cur.width;
         cur.bottom = cur.top + cur.height;
-        renderCutoutsImmediate([cur], secondaryRects);
+        renderCutoutsImmediate([cur], secondaryRects, secondaryKey);
 
         if (tRaw < 1) {
           tweenRafId = root.requestAnimationFrame(tick);
         } else {
           tweenRafId = 0;
-          renderCutoutsImmediate([endRect], secondaryRects);
+          renderCutoutsImmediate([endRect], secondaryRects, secondaryKey);
         }
       }
 
@@ -787,6 +809,15 @@
 
       prevBtn.style.display = idx === 0 ? "none" : "";
       nextBtn.textContent = idx === TOUR_STEPS.length - 1 ? "开始使用" : "下一步";
+
+      // 同屏切换步骤时为正文区施加轻量上浮淡入（160ms），弱化高/矮卡片高度突变感
+      if (!stageHidden && !prefersReducedMotion()) {
+        bodyEl.classList.remove("is-body-entering");
+        void bodyEl.offsetWidth;
+        bodyEl.classList.add("is-body-entering");
+      } else {
+        bodyEl.classList.remove("is-body-entering");
+      }
     }
 
     function positionPopoverCentered() {
@@ -929,7 +960,7 @@
       const secondaryCutouts = step.secondaryTarget
         ? getVisibleSecondaryCutouts(step.secondaryTarget)
         : [];
-      renderCutoutsImmediate(primaryCutouts, secondaryCutouts);
+      renderCutoutsImmediate(primaryCutouts, secondaryCutouts, step.secondaryTarget || "");
       positionPopoverForCutouts(step, primaryCutouts, secondaryCutouts);
     }
 
@@ -963,8 +994,8 @@
       const vw = document.documentElement.clientWidth || root.innerWidth || 360;
       const vh = root.innerHeight || document.documentElement.clientHeight || 640;
 
-      // 目标已完整在当前视口内时（桌面 16px 余量、手机 12px 余量），直接保持当前滚动位置，走 60fps 滑移变形
-      const pad = vw > 768 ? 16 : 12;
+      // 目标已完整在当前视口内时（桌面 16px 余量、手机 6px 余量），直接保持当前滚动位置，走 60fps 滑移变形
+      const pad = vw > 768 ? 16 : 6;
       if (box.top >= pad && box.bottom <= vh - pad) {
         return scrollY;
       }
@@ -994,8 +1025,8 @@
       if (isCompactViewport) {
         if (switchedMode) return true;
         const mobileBox = unionRects(cutouts);
-        // 手机端目标已完整在视口内时直接走同屏滑移，不滚不隐
-        if (mobileBox && mobileBox.top >= 12 && mobileBox.bottom <= vh - 12 && scrollDelta <= 4) {
+        // 手机端目标已完整在视口内时严格不滚动、不隐藏，直接走 60fps 同屏滑移变形
+        if (mobileBox && mobileBox.top >= 6 && mobileBox.bottom <= vh - 6 && scrollDelta <= 4) {
           return false;
         }
         if (isInitialOpen) return scrollDelta > 20;
@@ -1109,7 +1140,7 @@
       // 隐藏状态下先瞬时摆放到准确坐标并提交布局，再恢复过渡并柔和淡入（180ms）
       setPopoverInstant(true);
       if (stepTarget && primaryCutouts.length > 0) {
-        renderCutoutsImmediate(primaryCutouts, secondaryCutouts);
+        renderCutoutsImmediate(primaryCutouts, secondaryCutouts, step.secondaryTarget || "");
         positionPopoverForCutouts(step, primaryCutouts, secondaryCutouts);
       } else {
         clearCutouts();
@@ -1210,7 +1241,7 @@
 
         if (wasInitialOpen || stageHidden) {
           setPopoverInstant(true);
-          renderCutoutsImmediate(primaryCutouts, secondaryCutouts);
+          renderCutoutsImmediate(primaryCutouts, secondaryCutouts, step.secondaryTarget || "");
           positionPopoverForCutouts(step, primaryCutouts, secondaryCutouts);
           void popoverEl.offsetWidth;
           setPopoverInstant(false);
@@ -1219,7 +1250,13 @@
           setPopoverInstant(false);
           setStageHidden(false);
           positionPopoverForCutouts(step, primaryCutouts, secondaryCutouts);
-          animatePrimaryCutouts(prevPrimaryRects, primaryCutouts, secondaryCutouts, token);
+          animatePrimaryCutouts(
+            prevPrimaryRects,
+            primaryCutouts,
+            secondaryCutouts,
+            token,
+            step.secondaryTarget || ""
+          );
         }
       };
 
