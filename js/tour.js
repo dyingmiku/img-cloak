@@ -1,5 +1,5 @@
 /* ============================================================================
- * APNG 伪装与去伪装工具 v2.6.1 - 原生 6 步交互式实操引导引擎
+ * APNG 伪装与去伪装工具 v2.6.4 - 原生 6 步交互式实操引导引擎
  * 特点：
  *   - 零外部依赖，传统 IIFE 封装（window.APNGCloak.Tour），100% 兼容离线单文件与 file://
  *   - 通过独立的 data-tour 属性解耦定位，单一配置数组集中管理 6 步流程，缺失目标自动跳过不报错
@@ -39,14 +39,14 @@
       media: [
         {
           assetKey: "full",
-          fallbackSrc: "assets/demo_full.png?v=2.6.1",
+          fallbackSrc: "assets/demo_full.png?v=2.6.4",
           label: "整图伪装",
           desc: "用表层整张盖住里层",
           alt: "整图伪装示意图",
         },
         {
           assetKey: "sticker",
-          fallbackSrc: "assets/demo_sticker.png?v=2.6.1",
+          fallbackSrc: "assets/demo_sticker.png?v=2.6.4",
           label: "贴图伪装",
           desc: "用贴图局部盖住里层",
           alt: "贴图伪装示意图",
@@ -77,7 +77,7 @@
       id: "controls",
       target: '[data-tour="controls"]',
       mobileTarget: ".cloak-action-block",
-      title: "参数与一键生成",
+      title: "高级设置",
       text: "默认已是推荐配置，直接点「执行生成」即可；想调整表层提示字的大小位置，可在这里展开修改。",
       mobileText: "默认已是推荐配置，直接点「执行生成」即可；想改表层提示字或防护参数，可在下方预览区下面展开设置。",
       preferPlacement: "top",

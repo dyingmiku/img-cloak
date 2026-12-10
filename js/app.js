@@ -1,5 +1,5 @@
 /* ============================================================================
- * APNG 伪装与去伪装工具 v2.6.1 - 前端交互与工作流控制器
+ * APNG 伪装与去伪装工具 v2.6.4 - 前端交互与工作流控制器
  * 特点：
  *   - 传统 IIFE 封装（无 ES module，file:// 双击零报错）
  *   - 支持常规静态伪装、2 帧自定义时长限时闪照、GIF / APNG 动图 & MP4 短视频抽帧动态里层
@@ -327,6 +327,165 @@
       } catch (_e) {}
       URL.revokeObjectURL(url);
     }
+  }
+
+  function pickPreferredVideoMime() {
+    if (typeof MediaRecorder !== "function") return null;
+    const candidates = [
+      { mime: "video/mp4;codecs=avc1.42E01E", ext: ".mp4", label: "MP4" },
+      { mime: "video/mp4;codecs=avc1", ext: ".mp4", label: "MP4" },
+      { mime: "video/mp4", ext: ".mp4", label: "MP4" },
+      { mime: "video/webm;codecs=vp9", ext: ".webm", label: "WebM" },
+      { mime: "video/webm;codecs=vp8", ext: ".webm", label: "WebM" },
+      { mime: "video/webm", ext: ".webm", label: "WebM" },
+    ];
+    if (typeof MediaRecorder.isTypeSupported !== "function") {
+      return { mime: "", ext: ".webm", label: "WebM" };
+    }
+    for (let i = 0; i < candidates.length; i++) {
+      try {
+        if (MediaRecorder.isTypeSupported(candidates[i].mime)) {
+          return candidates[i];
+        }
+      } catch (_ignore) {}
+    }
+    return null;
+  }
+
+  /**
+   * 纯前端离线视频导出（Canvas + MediaRecorder）：
+   * 按原 APNG 帧序列与每帧原始延迟实时渲染录制为 MP4（优先）或 WebM 视频文件，零外部库依赖。
+   */
+  async function exportApngBytesToVideo(apngBytes, onProgress) {
+    const picked = pickPreferredVideoMime();
+    if (!picked) {
+      throw new Error("当前浏览器不支持离线导出视频，请点击「下载原 APNG」保存动图。");
+    }
+
+    const decoded = ApngEngine.decodeApngFrames(apngBytes);
+    const frames = decoded.frames;
+    if (!frames || frames.length < 2) {
+      throw new Error("未检测到多帧动态里层，无法导出视频。");
+    }
+
+    // H.264 / MP4 编码器普遍要求宽高为偶数
+    const encW = decoded.width + (decoded.width & 1);
+    const encH = decoded.height + (decoded.height & 1);
+
+    const canvas = document.createElement("canvas");
+    canvas.width = encW;
+    canvas.height = encH;
+    if (typeof canvas.captureStream !== "function") {
+      throw new Error("当前浏览器不支持 Canvas 录屏流，请点击「下载原 APNG」保存动图。");
+    }
+    const ctx = canvas.getContext("2d");
+    if (!ctx) {
+      throw new Error("无法创建离屏画布上下文。");
+    }
+
+    // 预构建每帧 ImageData，确保录制期间零分配卡顿
+    const frameImgDatas = new Array(frames.length);
+    for (let i = 0; i < frames.length; i++) {
+      const rgba = frames[i].rgba;
+      frameImgDatas[i] = new ImageData(
+        new Uint8ClampedArray(rgba.buffer, rgba.byteOffset, rgba.byteLength),
+        decoded.width,
+        decoded.height
+      );
+    }
+
+    function drawFrame(idx) {
+      ctx.fillStyle = "#000000";
+      ctx.fillRect(0, 0, encW, encH);
+      ctx.putImageData(frameImgDatas[idx], 0, 0);
+    }
+
+    // 先绘好第 1 帧再启动录制，避免开头出现黑帧
+    drawFrame(0);
+
+    const stream = canvas.captureStream(30);
+    const recOpts = { videoBitsPerSecond: 3500000 };
+    if (picked.mime) {
+      recOpts.mimeType = picked.mime;
+    }
+
+    let recorder;
+    try {
+      recorder = new MediaRecorder(stream, recOpts);
+    } catch (_err) {
+      recorder = picked.mime ? new MediaRecorder(stream, { mimeType: picked.mime }) : new MediaRecorder(stream);
+    }
+
+    const chunks = [];
+    const stoppedPromise = new Promise(function (resolve, reject) {
+      recorder.ondataavailable = function (ev) {
+        if (ev.data && ev.data.size > 0) {
+          chunks.push(ev.data);
+        }
+      };
+      recorder.onerror = function (ev) {
+        reject(
+          new Error(
+            (ev && ev.error && ev.error.message) || "视频录制编码失败，请尝试下载原 APNG。"
+          )
+        );
+      };
+      recorder.onstop = function () {
+        resolve();
+      };
+    });
+
+    function sleepMs(ms) {
+      return new Promise(function (resolve) {
+        setTimeout(resolve, Math.max(10, Math.round(ms)));
+      });
+    }
+
+    try {
+      recorder.start();
+      const startTime = performance.now();
+      let elapsedTarget = 0;
+
+      for (let i = 0; i < frames.length; i++) {
+        if (i > 0) {
+          drawFrame(i);
+        }
+        if (onProgress) {
+          onProgress(i + 1, frames.length);
+        }
+        const delayMs = Math.max(20, Math.round(frames[i].delayMs || 100));
+        elapsedTarget += delayMs;
+        const remain = elapsedTarget - (performance.now() - startTime);
+        if (remain > 4) {
+          await sleepMs(remain);
+        } else {
+          await yieldToUI();
+        }
+      }
+
+      if (recorder.state !== "inactive") {
+        recorder.stop();
+      }
+      await stoppedPromise;
+    } finally {
+      try {
+        const tracks = stream.getTracks();
+        for (let t = 0; t < tracks.length; t++) tracks[t].stop();
+      } catch (_e) {}
+    }
+
+    const finalMime = (recorder.mimeType || picked.mime || "video/webm").split(";")[0];
+    const finalExt = finalMime.indexOf("mp4") >= 0 ? ".mp4" : ".webm";
+    const blob = new Blob(chunks, { type: recorder.mimeType || picked.mime || "video/webm" });
+    if (!blob || blob.size === 0) {
+      throw new Error("导出的视频数据为空，请尝试点击「下载原 APNG」。");
+    }
+    return {
+      blob: blob,
+      ext: finalExt,
+      label: finalExt === ".mp4" ? "MP4" : "WebM",
+      frameCount: frames.length,
+    };
   }
 
   /**
@@ -986,7 +1145,8 @@
         "        coverRgba: new Uint8Array(msg.coverBuffer),",
         "        hiddenFrames: hFrames,",
         "        protection: msg.protection,",
-        "        quantize256: Boolean(msg.quantize256),",
+        "        compressionMode: msg.compressionMode || 'off',",
+        "        colorCount: msg.colorCount || 128,",
         "        suggestedName: msg.suggestedName,",
         "        onProgress: function (done, total) {",
         "          self.postMessage({ id: msg.id, progress: true, done: done, total: total });",
@@ -1003,7 +1163,8 @@
         "        numPlays: ares.numPlays,",
         "        totalDurationMs: ares.totalDurationMs,",
         "        isAnimated: true,",
-        "        quantized256: Boolean(ares.quantized256),",
+        "        compressionMode: ares.compressionMode || 'off',",
+        "        colorCount: ares.colorCount || 0,",
         "        suggestedName: ares.suggestedName",
         "      }}, axfer);",
         "    } else if (msg.cmd === 'uncloak') {",
@@ -1278,7 +1439,8 @@
               numPlays: res.numPlays,
               totalDurationMs: res.totalDurationMs,
               isAnimated: true,
-              quantized256: Boolean(res.quantized256),
+              compressionMode: res.compressionMode || "off",
+              colorCount: res.colorCount || 0,
               suggestedName: res.suggestedName,
             });
           },
@@ -1303,7 +1465,8 @@
               frameBuffers: frameBuffers,
               frameDelays: frameDelays,
               protection: params.protection,
-              quantize256: Boolean(params.quantize256),
+              compressionMode: params.compressionMode || "off",
+              colorCount: params.colorCount || 128,
               suggestedName: params.suggestedName,
             },
             transferList
@@ -1629,10 +1792,17 @@
       captionEl.classList.remove("visible");
     }
 
-    // 绝对不经 Canvas 重绘：直接将原始无损 Uint8Array（完整 APNG）打包为 Blob 下载
+    let customDownloadHandler = null;
+
+    // 绝对不经 Canvas 重绘：直接将原始无损 Uint8Array（完整 APNG）打包为 Blob 下载；
+    // 若设置了 customDownloadHandler（如动态里层导出视频），则交由自定义回调处理
     downloadBtnEl.addEventListener("click", function (ev) {
       ev.stopPropagation();
       if (!rawBytes) return;
+      if (typeof customDownloadHandler === "function") {
+        customDownloadHandler(rawBytes, suggestedName);
+        return;
+      }
       triggerBytesDownload(rawBytes, suggestedName, "image/png");
     });
 
@@ -1641,6 +1811,9 @@
       setResultWithFrames: setResultWithFrames,
       setPreviewFrame: setPreviewFrame,
       replayHidden: replayHidden,
+      setCustomDownloadHandler: function (fn) {
+        customDownloadHandler = typeof fn === "function" ? fn : null;
+      },
       getPreviewFrame: function () {
         return activeFrame;
       },
@@ -2360,11 +2533,11 @@
     const coverHintPosSelect = document.getElementById("coverHintPosSelect");
     const coverHintFontSizeInput = document.getElementById("coverHintFontSizeInput");
     const coverHintTextInput = document.getElementById("coverHintTextInput");
+    const protectionCard = document.getElementById("protectionCard");
     const protectionMasterCheck = document.getElementById("protectionMasterCheck");
     const protectionSummaryEl = document.getElementById("protectionSummary");
     const protectionToggleBtn = document.getElementById("protectionToggleBtn");
     const protectionBody = document.getElementById("protectionBody");
-    const protectionMutexNote = document.getElementById("protectionMutexNote");
     const noiseLevelSelect = document.getElementById("noiseLevelSelect");
     const phashPerturbCheck = document.getElementById("phashPerturbCheck");
     const hashPerturbCheck = document.getElementById("hashPerturbCheck");
@@ -2373,14 +2546,22 @@
     const animParamsTitle = document.getElementById("animParamsTitle");
     const animParamsMeta = document.getElementById("animParamsMeta");
     const animMaxEdgeSelect = document.getElementById("animMaxEdgeSelect");
-    const animMaxFpsSelect = document.getElementById("animMaxFpsSelect");
+    const animMaxFpsCombo = document.getElementById("animMaxFpsCombo");
+    const animMaxFpsInput = document.getElementById("animMaxFpsInput");
+    const animMaxFpsDropdownBtn = document.getElementById("animMaxFpsDropdownBtn");
+    const animMaxFpsMenu = document.getElementById("animMaxFpsMenu");
     const videoTrimRow = document.getElementById("videoTrimRow");
     const videoStartSecInput = document.getElementById("videoStartSecInput");
+    const videoDurationCombo = document.getElementById("videoDurationCombo");
     const videoDurationSecInput = document.getElementById("videoDurationSecInput");
+    const videoDurationDropdownBtn = document.getElementById("videoDurationDropdownBtn");
+    const videoDurationMenu = document.getElementById("videoDurationMenu");
     const videoSpeedSelect = document.getElementById("videoSpeedSelect");
     const videoTotalDurationNote = document.getElementById("videoTotalDurationNote");
     const videoDurationWarn = document.getElementById("videoDurationWarn");
-    const animQuantize256Check = document.getElementById("animQuantize256Check");
+    const animCompressionSelect = document.getElementById("animCompressionSelect");
+    const animExtremeSubRow = document.getElementById("animExtremeSubRow");
+    const animColorCountSelect = document.getElementById("animColorCountSelect");
 
     const flashPhotoCheck = document.getElementById("flashPhotoCheck");
     const flashPhotoSummaryEl = document.getElementById("flashPhotoSummary");
@@ -2512,8 +2693,8 @@
       noiseLevelSelect.disabled = !protActive;
       phashPerturbCheck.disabled = !protActive || cloakState.mode === "sticker";
       hashPerturbCheck.disabled = !protActive;
-      if (protectionMutexNote) {
-        protectionMutexNote.classList.toggle("is-hidden", !blockedByAnim);
+      if (protectionCard) {
+        protectionCard.title = blockedByAnim ? "动态里层模式下自动禁用，避免体积暴涨" : "";
       }
       updateProtectionSummary();
     }
@@ -2569,11 +2750,186 @@
       }
     }
 
+    function clampCustomMaxFps(val, fallback) {
+      const n = Math.round(Number(val));
+      if (!Number.isFinite(n)) return fallback || 12;
+      return Math.max(1, Math.min(60, n));
+    }
+
+    function getVideoMaxAvailDuration() {
+      const media = cloakState.hiddenMedia;
+      const startSec = Math.max(0, Number(videoStartSecInput ? videoStartSecInput.value : 0) || 0);
+      return media && media.kind === "video"
+        ? Math.max(0.5, Number((media.durationSec - startSec).toFixed(1)))
+        : 3600;
+    }
+
+    // ---- 可编辑下拉组合框通用控制器（点击箭头始终展示全部预设，同时支持自由输入） ----
+    const editableComboControllers = [];
+
+    function closeAllEditableCombos(exceptCtrl) {
+      for (let i = 0; i < editableComboControllers.length; i++) {
+        if (editableComboControllers[i] !== exceptCtrl) {
+          editableComboControllers[i].close();
+        }
+      }
+    }
+
+    function createEditableCombo(config) {
+      const rootEl = config.rootEl;
+      const inputEl = config.inputEl;
+      const toggleBtn = config.toggleBtn;
+      const menuEl = config.menuEl;
+      if (!rootEl || !inputEl || !toggleBtn || !menuEl) {
+        return {
+          close: function () {},
+          setDisabled: function () {},
+          syncSelected: function () {},
+        };
+      }
+      const optionBtns = Array.from(menuEl.querySelectorAll(".editable-combo-option"));
+      let isOpen = false;
+
+      function syncSelected() {
+        const curVal = inputEl.value;
+        for (let i = 0; i < optionBtns.length; i++) {
+          const btn = optionBtns[i];
+          const optVal = btn.getAttribute("data-combo-value");
+          const selected = Boolean(config.isOptionSelected && config.isOptionSelected(optVal, curVal));
+          btn.classList.toggle("is-selected", selected);
+          btn.setAttribute("aria-selected", selected ? "true" : "false");
+        }
+      }
+
+      function open() {
+        if (toggleBtn.disabled || inputEl.disabled) return;
+        closeAllEditableCombos(ctrl);
+        syncSelected();
+        isOpen = true;
+        rootEl.classList.add("is-open");
+        menuEl.classList.remove("is-hidden");
+        toggleBtn.setAttribute("aria-expanded", "true");
+      }
+
+      function close() {
+        if (!isOpen) return;
+        isOpen = false;
+        rootEl.classList.remove("is-open");
+        menuEl.classList.add("is-hidden");
+        toggleBtn.setAttribute("aria-expanded", "false");
+      }
+
+      function setDisabled(disabled) {
+        const dis = Boolean(disabled);
+        inputEl.disabled = dis;
+        toggleBtn.disabled = dis;
+        rootEl.classList.toggle("is-disabled", dis);
+        if (dis) close();
+      }
+
+      toggleBtn.addEventListener("click", function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (isOpen) close();
+        else open();
+      });
+
+      for (let i = 0; i < optionBtns.length; i++) {
+        (function (btn) {
+          btn.addEventListener("click", function (e) {
+            e.preventDefault();
+            e.stopPropagation();
+            if (toggleBtn.disabled) return;
+            const optVal = btn.getAttribute("data-combo-value");
+            if (config.onSelect) {
+              config.onSelect(optVal);
+            }
+            syncSelected();
+            close();
+          });
+        })(optionBtns[i]);
+      }
+
+      const ctrl = {
+        rootEl: rootEl,
+        close: close,
+        setDisabled: setDisabled,
+        syncSelected: syncSelected,
+      };
+      editableComboControllers.push(ctrl);
+      return ctrl;
+    }
+
+    const animMaxFpsComboCtrl = createEditableCombo({
+      rootEl: animMaxFpsCombo,
+      inputEl: animMaxFpsInput,
+      toggleBtn: animMaxFpsDropdownBtn,
+      menuEl: animMaxFpsMenu,
+      isOptionSelected: function (optVal, inputVal) {
+        const parsed = Number(inputVal);
+        return inputVal !== "" && Number.isFinite(parsed) && Number(optVal) === parsed;
+      },
+      onSelect: function (optVal) {
+        if (!animMaxFpsInput) return;
+        const fps = clampCustomMaxFps(optVal, 12);
+        animMaxFpsInput.value = String(fps);
+        updateVideoDurationWarning();
+      },
+    });
+
+    const videoDurationComboCtrl = createEditableCombo({
+      rootEl: videoDurationCombo,
+      inputEl: videoDurationSecInput,
+      toggleBtn: videoDurationDropdownBtn,
+      menuEl: videoDurationMenu,
+      isOptionSelected: function (optVal, inputVal) {
+        const parsed = Number(inputVal);
+        if (inputVal === "" || !Number.isFinite(parsed)) return false;
+        if (optVal === "full") {
+          const media = cloakState.hiddenMedia;
+          return Boolean(
+            media &&
+              media.kind === "video" &&
+              Math.abs(parsed - getVideoMaxAvailDuration()) <= 0.05
+          );
+        }
+        return Number(optVal) === parsed;
+      },
+      onSelect: function (optVal) {
+        if (!videoDurationSecInput) return;
+        const maxDur = getVideoMaxAvailDuration();
+        let nextVal;
+        if (optVal === "full") {
+          nextVal = maxDur;
+        } else {
+          const parsed = Number(optVal);
+          nextVal = Math.max(0.5, Math.min(maxDur, Number.isFinite(parsed) ? parsed : 3));
+        }
+        videoDurationSecInput.value = String(nextVal);
+        updateVideoDurationWarning();
+      },
+    });
+
+    document.addEventListener("pointerdown", function (e) {
+      for (let i = 0; i < editableComboControllers.length; i++) {
+        const ctrl = editableComboControllers[i];
+        if (ctrl.rootEl && !ctrl.rootEl.contains(e.target)) {
+          ctrl.close();
+        }
+      }
+    });
+
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape") {
+        closeAllEditableCombos(null);
+      }
+    });
+
     function applyDefaultAnimParamsForMedia(media) {
       if (!media) return;
       if (media.kind === "video") {
         if (animMaxEdgeSelect) animMaxEdgeSelect.value = "480";
-        if (animMaxFpsSelect) animMaxFpsSelect.value = "10";
+        if (animMaxFpsInput) animMaxFpsInput.value = "10";
         if (videoStartSecInput) videoStartSecInput.value = "0";
         if (videoSpeedSelect) videoSpeedSelect.value = "1";
         if (videoDurationSecInput) {
@@ -2582,8 +2938,10 @@
         }
       } else {
         if (animMaxEdgeSelect) animMaxEdgeSelect.value = "720";
-        if (animMaxFpsSelect) animMaxFpsSelect.value = "12";
+        if (animMaxFpsInput) animMaxFpsInput.value = "12";
       }
+      animMaxFpsComboCtrl.syncSelected();
+      videoDurationComboCtrl.syncSelected();
     }
 
     function updateVideoDurationWarning() {
@@ -2598,8 +2956,7 @@
       const reqDur = Math.max(0.5, Number(videoDurationSecInput ? videoDurationSecInput.value : 3) || 3);
       const effDur = Math.min(reqDur, Math.max(0.1, media.durationSec - startSec));
       const speed = Math.max(0.25, Number(videoSpeedSelect ? videoSpeedSelect.value : 1) || 1);
-      const rawFps = animMaxFpsSelect ? Number(animMaxFpsSelect.value) || 0 : 10;
-      const fps = rawFps > 0 ? rawFps : 12;
+      const fps = clampCustomMaxFps(animMaxFpsInput ? animMaxFpsInput.value : 10, 10);
       const estFrames = Math.max(2, Math.floor(effDur / (speed / fps)) + 1);
       if (effDur > 15 || estFrames > 150) {
         videoDurationWarn.textContent =
@@ -2609,7 +2966,7 @@
           effDur.toFixed(1) +
           "s @ " +
           speed +
-          "x），输出体积可能偏大，建议配合调小边长、提高倍速或开启「极限压缩（256色）」。";
+          "x），输出体积可能偏大，建议配合调小边长、降低帧率、提高倍速或启用「高清/极限压制」。";
         videoDurationWarn.classList.remove("is-hidden");
       } else {
         videoDurationWarn.textContent = "";
@@ -2622,6 +2979,7 @@
       const media = cloakState.hiddenMedia;
       if (!media) {
         animParamsCard.classList.add("is-hidden");
+        closeAllEditableCombos(null);
         updateVideoDurationWarning();
         return;
       }
@@ -2647,12 +3005,19 @@
         videoTotalDurationNote.textContent =
           media.kind === "video" ? "视频总长 " + media.durationSec.toFixed(1) + "s" : "";
       }
+      const compMode = animCompressionSelect ? animCompressionSelect.value : "hd";
+      if (animExtremeSubRow) {
+        animExtremeSubRow.classList.toggle("is-hidden", compMode !== "extreme");
+      }
       if (animMaxEdgeSelect) animMaxEdgeSelect.disabled = cloakState.isBusy;
-      if (animMaxFpsSelect) animMaxFpsSelect.disabled = cloakState.isBusy;
+      animMaxFpsComboCtrl.setDisabled(cloakState.isBusy);
+      animMaxFpsComboCtrl.syncSelected();
       if (videoStartSecInput) videoStartSecInput.disabled = cloakState.isBusy;
-      if (videoDurationSecInput) videoDurationSecInput.disabled = cloakState.isBusy;
+      videoDurationComboCtrl.setDisabled(cloakState.isBusy);
+      videoDurationComboCtrl.syncSelected();
       if (videoSpeedSelect) videoSpeedSelect.disabled = cloakState.isBusy;
-      if (animQuantize256Check) animQuantize256Check.disabled = cloakState.isBusy;
+      if (animCompressionSelect) animCompressionSelect.disabled = cloakState.isBusy;
+      if (animColorCountSelect) animColorCountSelect.disabled = cloakState.isBusy || compMode !== "extreme";
       updateVideoDurationWarning();
     }
 
@@ -3687,26 +4052,39 @@
 
     if (videoDurationSecInput) {
       videoDurationSecInput.addEventListener("change", function () {
-        const media = cloakState.hiddenMedia;
-        const startSec = Math.max(0, Number(videoStartSecInput ? videoStartSecInput.value : 0) || 0);
-        const maxDur =
-          media && media.kind === "video"
-            ? Math.max(0.5, Number((media.durationSec - startSec).toFixed(1)))
-            : 3600;
+        const maxDur = getVideoMaxAvailDuration();
         let val = Number(videoDurationSecInput.value);
         if (!Number.isFinite(val)) val = 3;
         val = Math.max(0.5, Math.min(maxDur, val));
         videoDurationSecInput.value = String(val);
+        videoDurationComboCtrl.syncSelected();
         updateVideoDurationWarning();
       });
-      videoDurationSecInput.addEventListener("input", updateVideoDurationWarning);
+      videoDurationSecInput.addEventListener("input", function () {
+        videoDurationComboCtrl.syncSelected();
+        updateVideoDurationWarning();
+      });
     }
 
     if (videoSpeedSelect) {
       videoSpeedSelect.addEventListener("change", updateVideoDurationWarning);
     }
-    if (animMaxFpsSelect) {
-      animMaxFpsSelect.addEventListener("change", updateVideoDurationWarning);
+    if (animMaxFpsInput) {
+      animMaxFpsInput.addEventListener("change", function () {
+        const defFps =
+          cloakState.hiddenMedia && cloakState.hiddenMedia.kind === "video" ? 10 : 12;
+        const clamped = clampCustomMaxFps(animMaxFpsInput.value, defFps);
+        animMaxFpsInput.value = String(clamped);
+        animMaxFpsComboCtrl.syncSelected();
+        updateVideoDurationWarning();
+      });
+      animMaxFpsInput.addEventListener("input", function () {
+        animMaxFpsComboCtrl.syncSelected();
+        updateVideoDurationWarning();
+      });
+    }
+    if (animCompressionSelect) {
+      animCompressionSelect.addEventListener("change", syncAnimParamsControls);
     }
 
     syncCoverHintControls();
@@ -3913,21 +4291,26 @@
     }
 
     function getCurrentAnimOptions() {
+      const defFps =
+        cloakState.hiddenMedia && cloakState.hiddenMedia.kind === "video" ? 10 : 12;
       const maxEdge = animMaxEdgeSelect ? Number(animMaxEdgeSelect.value) || 0 : 720;
-      const maxFps = animMaxFpsSelect ? Number(animMaxFpsSelect.value) || 0 : 12;
+      const maxFps = clampCustomMaxFps(animMaxFpsInput ? animMaxFpsInput.value : defFps, defFps);
+      if (animMaxFpsInput) animMaxFpsInput.value = String(maxFps);
       const startSec = videoStartSecInput ? Math.max(0, Number(videoStartSecInput.value) || 0) : 0;
       const durationSec = videoDurationSecInput
         ? Math.max(0.5, Number(videoDurationSecInput.value) || 3)
         : 3;
       const speed = videoSpeedSelect ? Math.max(0.25, Number(videoSpeedSelect.value) || 1) : 1;
-      const quantize256 = Boolean(animQuantize256Check && animQuantize256Check.checked);
+      const compressionMode = animCompressionSelect ? animCompressionSelect.value : "hd";
+      const colorCount = animColorCountSelect ? Number(animColorCountSelect.value) || 128 : 128;
       return {
         maxEdge: maxEdge,
         maxFps: maxFps,
         startSec: startSec,
         durationSec: durationSec,
         speed: speed,
-        quantize256: quantize256,
+        compressionMode: compressionMode,
+        colorCount: colorCount,
       };
     }
 
@@ -4040,15 +4423,18 @@
               coverRgba: finalCoverRgba,
               hiddenFrames: prepared.frames,
               protection: protection,
-              quantize256: animOpts.quantize256,
+              compressionMode: animOpts.compressionMode,
+              colorCount: animOpts.colorCount,
               suggestedName: suggestedName,
               onProgress: function (done, total) {
+                const modeTag =
+                  animOpts.compressionMode === "extreme"
+                    ? "极限压制(" + animOpts.colorCount + "色)"
+                    : animOpts.compressionMode === "hd" || animOpts.compressionMode === "balanced"
+                      ? "高清压制"
+                      : "原画编码";
                 setCloakStatus(
-                  (animOpts.quantize256 ? "正在 256 色量化编码动态贴图帧 (" : "正在编码动态贴图伪装帧 (") +
-                    done +
-                    "/" +
-                    total +
-                    ")...",
+                  "正在" + modeTag + "动态贴图帧 (" + done + "/" + total + ")...",
                   "info"
                 );
               },
@@ -4249,15 +4635,18 @@
               coverRgba: finalCoverRgba,
               hiddenFrames: prepared.frames,
               protection: protection,
-              quantize256: animOpts.quantize256,
+              compressionMode: animOpts.compressionMode,
+              colorCount: animOpts.colorCount,
               suggestedName: suggestedName,
               onProgress: function (done, total) {
+                const modeTag =
+                  animOpts.compressionMode === "extreme"
+                    ? "极限压制(" + animOpts.colorCount + "色)"
+                    : animOpts.compressionMode === "hd" || animOpts.compressionMode === "balanced"
+                      ? "高清压制"
+                      : "原画编码";
                 setCloakStatus(
-                  (animOpts.quantize256 ? "正在 256 色量化编码动态帧 (" : "正在编码动态伪装帧 (") +
-                    done +
-                    "/" +
-                    total +
-                    ")...",
+                  "正在" + modeTag + "动态伪装帧 (" + done + "/" + total + ")...",
                   "info"
                 );
               },
@@ -4549,6 +4938,8 @@
     const uncloakState = {
       isBusy: false,
       saveDirHandle: null,
+      lastAnimatedResult: null,
+      lastAnimatedStem: "",
     };
 
     const uncloakInputBox = createInputPreviewBox(
@@ -4560,9 +4951,12 @@
       document.getElementById("downloadCoverBtn"),
       "解析出的表层将显示在此\n（支持直接下载无损原图）"
     );
+    const downloadHiddenBtn = document.getElementById("downloadHiddenBtn");
+    const downloadHiddenBtnText = document.getElementById("downloadHiddenBtnText");
+    const downloadHiddenApngBtn = document.getElementById("downloadHiddenApngBtn");
     const hiddenOutputBox = createOutputPreviewBox(
       document.getElementById("hiddenOutputBox"),
-      document.getElementById("downloadHiddenBtn"),
+      downloadHiddenBtn,
       "解析出的里层将显示在此\n（支持直接下载无损原图）"
     );
 
@@ -4610,6 +5004,8 @@
       uncloakState.isBusy = busy;
       importUncloakFolderBtn.disabled = busy;
       namingRuleSelect.disabled = busy;
+      if (downloadHiddenBtn) downloadHiddenBtn.disabled = busy;
+      if (downloadHiddenApngBtn) downloadHiddenApngBtn.disabled = busy;
       if (SUPPORTS_DIR_PICKER) {
         chooseUncloakSaveDirBtn.disabled = busy;
         clearUncloakSaveDirBtn.disabled = busy;
@@ -4622,15 +5018,71 @@
     }
 
     function clearUncloakOutputs() {
+      uncloakState.lastAnimatedResult = null;
+      uncloakState.lastAnimatedStem = "";
+      hiddenOutputBox.setCustomDownloadHandler(null);
+      if (downloadHiddenBtnText) downloadHiddenBtnText.textContent = "下载图片";
+      if (downloadHiddenApngBtn) downloadHiddenApngBtn.classList.add("is-hidden");
       coverOutputBox.clear("");
       hiddenOutputBox.clear("");
+    }
+
+    async function exportCurrentAnimatedHiddenAsVideo() {
+      if (uncloakState.isBusy || !uncloakState.lastAnimatedResult) return;
+      const res = uncloakState.lastAnimatedResult;
+      const stem = uncloakState.lastAnimatedStem || "extracted_hidden";
+      setUncloakBusy(true);
+      setUncloakStatus("正在准备导出动态里层视频...", "info");
+      await yieldToUI();
+
+      try {
+        const videoRes = await exportApngBytesToVideo(res.hiddenBytes, function (done, total) {
+          setUncloakStatus(
+            "正在按原帧延迟录制导出视频 (" + done + "/" + total + ")...",
+            "info"
+          );
+        });
+        const outName = stem + videoRes.ext;
+        triggerBlobDownload(videoRes.blob, outName);
+        setUncloakStatus(
+          "视频导出成功：" +
+            outName +
+            "（" +
+            videoRes.label +
+            " · " +
+            videoRes.frameCount +
+            " 帧 · 约 " +
+            formatKB(videoRes.blob.size) +
+            "）。",
+          "success"
+        );
+      } catch (err) {
+        setUncloakStatus(
+          err && err.message ? err.message : "导出视频失败，请尝试点击「下载原 APNG」。",
+          "error"
+        );
+      } finally {
+        setUncloakBusy(false);
+      }
+    }
+
+    if (downloadHiddenApngBtn) {
+      downloadHiddenApngBtn.addEventListener("click", function (ev) {
+        ev.stopPropagation();
+        if (uncloakState.isBusy || !uncloakState.lastAnimatedResult) return;
+        const apngName = (uncloakState.lastAnimatedStem || "extracted_hidden") + ".png";
+        triggerBytesDownload(uncloakState.lastAnimatedResult.hiddenBytes, apngName, "image/png");
+      });
     }
 
     function displayUncloakResult(result) {
       const stem = ApngEngine.sanitizeStem(ApngEngine.getStem(result.sourceFilename));
       const coverName = stem + "_cover.png";
-      const hiddenName =
-        ApngEngine.buildHiddenStem(result.sourceFilename, namingRuleSelect.value) + ".png";
+      const hiddenStem = ApngEngine.buildHiddenStem(
+        result.sourceFilename,
+        namingRuleSelect.value
+      );
+      const hiddenName = hiddenStem + ".png";
 
       coverOutputBox.setResultBytes(
         result.coverBytes,
@@ -4644,7 +5096,7 @@
           "里层 · 限时闪照提取 (" + result.hiddenSize[0] + "×" + result.hiddenSize[1] + ")";
       } else if (result.isAnimatedHidden) {
         hiddenCaption =
-          "动态里层 APNG (" +
+          "动态里层 (" +
           result.hiddenSize[0] +
           "×" +
           result.hiddenSize[1] +
@@ -4653,6 +5105,28 @@
           " 帧)";
       }
       hiddenOutputBox.setResultBytes(result.hiddenBytes, hiddenName, hiddenCaption);
+
+      if (result.isAnimatedHidden) {
+        uncloakState.lastAnimatedResult = result;
+        uncloakState.lastAnimatedStem = hiddenStem;
+        if (downloadHiddenBtnText) {
+          downloadHiddenBtnText.textContent = "导出视频（MP4/WebM）";
+        }
+        if (downloadHiddenApngBtn) {
+          downloadHiddenApngBtn.classList.remove("is-hidden");
+        }
+        hiddenOutputBox.setCustomDownloadHandler(exportCurrentAnimatedHiddenAsVideo);
+      } else {
+        uncloakState.lastAnimatedResult = null;
+        uncloakState.lastAnimatedStem = "";
+        if (downloadHiddenBtnText) {
+          downloadHiddenBtnText.textContent = "下载图片";
+        }
+        if (downloadHiddenApngBtn) {
+          downloadHiddenApngBtn.classList.add("is-hidden");
+        }
+        hiddenOutputBox.setCustomDownloadHandler(null);
+      }
     }
 
     async function handleSingleUncloakFile(file) {
@@ -4683,7 +5157,7 @@
           msg =
             "解析成功：识别为动态里层（共 " +
             (result.hiddenFrameCount || result.frameCount) +
-            " 帧动图），已提取表层并重新封装可循环播放的纯里层 APNG。";
+            " 帧动图），可点击「导出视频（MP4/WebM）」或「下载原 APNG」保存。";
         }
 
         if (

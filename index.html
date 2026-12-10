@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>凯酱 APNG图片伪装工具 v2.6.1</title>
-  <link rel="icon" type="image/png" href="logo.png?v=2.6.1" />
-  <link rel="apple-touch-icon" href="logo.png?v=2.6.1" />
-  <link rel="stylesheet" href="style.css?v=2.6.1" />
+  <title>凯酱 APNG图片伪装工具 v2.6.4</title>
+  <link rel="icon" type="image/png" href="logo.png?v=2.6.4" />
+  <link rel="apple-touch-icon" href="logo.png?v=2.6.4" />
+  <link rel="stylesheet" href="style.css?v=2.6.4" />
   <script>
     (function (w) {
       "use strict";
@@ -50,10 +50,10 @@
     <header class="top-bar">
       <h1 class="app-title">
         <span class="brand-emblem">
-          <img class="brand-logo" src="logo.png?v=2.6.1" alt="IMG-Cloak Logo" width="28" height="28" />
+          <img class="brand-logo" src="logo.png?v=2.6.4" alt="IMG-Cloak Logo" width="28" height="28" />
         </span>
         <span class="app-title-text">凯酱 APNG图片伪装工具</span>
-        <span class="version-pill">v2.6.1</span>
+        <span class="version-pill">v2.6.4</span>
       </h1>
       <div class="top-bar-right">
         <button
@@ -88,8 +88,8 @@
           data-qq="1457732749"
           title="点击一键复制 QQ 号"
         >
-          <svg class="qq-icon" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M3 4.5A2.5 2.5 0 0 1 5.5 2h5A2.5 2.5 0 0 1 13 4.5v4A2.5 2.5 0 0 1 10.5 11H7l-3 2.5V11H5.5A2.5 2.5 0 0 1 3 8.5v-4Z" />
+          <svg class="qq-icon" viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true">
+            <path d="M8 1.2C5.45 1.2 4.1 3.15 4.1 5.65c0 .4.04.8.12 1.18-.78.9-1.54 2.25-1.54 3.45 0 .74.38 1.12.78 1.04.26-.05.5-.3.66-.6.2.88.62 1.62 1.2 2.1-.62.26-1.14.68-1.14 1.12 0 .56.78.86 1.88.86.78 0 1.44-.22 1.94-.54.5.32 1.16.54 1.94.54 1.1 0 1.88-.3 1.88-.86 0-.44-.52-.86-1.14-1.12.58-.48 1-1.22 1.2-2.1.16.3.4.55.66.6.4.08.78-.3.78-1.04 0-1.2-.76-2.55-1.54-3.45.08-.38.12-.78.12-1.18C11.9 3.15 10.55 1.2 8 1.2Zm-1.25 3.6c.38 0 .68.38.68.85s-.3.85-.68.85-.68-.38-.68-.85.3-.85.68-.85Zm2.5 0c.38 0 .68.38.68.85s-.3.85-.68.85-.68-.38-.68-.85.3-.85.68-.85ZM8 6.7c.72 0 1.35.34 1.35.68 0 .35-.63.72-1.35.72s-1.35-.37-1.35-.72c0-.34.63-.68 1.35-.68Z" />
           </svg>
           <span id="copyQqText">QQ：1457732749</span>
         </button>
@@ -435,7 +435,7 @@
                 </label>
                 <span class="help-tip">
                   <button type="button" class="help-badge" aria-label="防检测保护说明">?</button>
-                  <span id="protectionHelpPopover" class="help-popover" role="tooltip">仅作用于里层与输出哈希（AI 对抗噪点、pHash 扰动、随机哈希扰动），不影响表层清晰度与体积；取消勾选则跳过全部保护</span>
+                  <span id="protectionHelpPopover" class="help-popover" role="tooltip">仅作用于静态里层与输出哈希（AI 对抗噪点、pHash 扰动、随机哈希扰动），不影响表层清晰度与体积；动态里层模式下自动禁用以避免体积暴涨</span>
                 </span>
               </div>
               <div class="sub-card-actions">
@@ -443,7 +443,6 @@
                 <button id="protectionToggleBtn" type="button" class="btn-toggle" aria-expanded="false" aria-controls="protectionBody">展开 ▸</button>
               </div>
             </div>
-            <div id="protectionMutexNote" class="flash-mutex-note protection-mutex-note is-hidden">动态里层无需开启，避免体积暴涨</div>
             <div id="protectionBody" class="sub-card-body is-collapsed">
               <div class="control-row">
                 <label class="control-label" for="noiseLevelSelect">AI 对抗噪点：</label>
@@ -486,14 +485,26 @@
                     <option value="1080">1080px</option>
                     <option value="0">保持原尺寸</option>
                   </select>
-                  <label class="control-label" for="animMaxFpsSelect">最大帧率：</label>
-                  <select id="animMaxFpsSelect" class="select-input">
-                    <option value="8">8 fps</option>
-                    <option value="10">10 fps</option>
-                    <option value="12" selected>12 fps</option>
-                    <option value="15">15 fps</option>
-                    <option value="0">不抽帧</option>
-                  </select>
+                  <span class="control-inline-pair anim-fps-inline">
+                    <label class="control-label" for="animMaxFpsInput">最大帧率：</label>
+                    <div id="animMaxFpsCombo" class="editable-combo">
+                      <input id="animMaxFpsInput" type="number" class="editable-combo-input" min="1" max="60" step="1" value="12" inputmode="numeric" autocomplete="off" title="下拉快选或自由输入帧率（1~60 fps，默认视频 10 / 动图 12）" />
+                      <button id="animMaxFpsDropdownBtn" type="button" class="editable-combo-toggle" aria-haspopup="listbox" aria-expanded="false" aria-controls="animMaxFpsMenu" aria-label="展开最大帧率预设">
+                        <svg viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                          <path d="M2.5 4.5L6 8l3.5-3.5" />
+                        </svg>
+                      </button>
+                      <div id="animMaxFpsMenu" class="editable-combo-menu is-hidden" role="listbox" aria-label="最大帧率预设">
+                        <button type="button" class="editable-combo-option" role="option" data-combo-value="8">8 fps</button>
+                        <button type="button" class="editable-combo-option" role="option" data-combo-value="10">10 fps</button>
+                        <button type="button" class="editable-combo-option is-selected" role="option" data-combo-value="12">12 fps</button>
+                        <button type="button" class="editable-combo-option" role="option" data-combo-value="15">15 fps</button>
+                        <button type="button" class="editable-combo-option" role="option" data-combo-value="24">24 fps</button>
+                        <button type="button" class="editable-combo-option" role="option" data-combo-value="30">30 fps</button>
+                      </div>
+                    </div>
+                    <span class="control-label">fps</span>
+                  </span>
                 </div>
                 <div id="videoTrimRow" class="control-row is-hidden">
                   <span class="control-inline-pair">
@@ -502,7 +513,23 @@
                   </span>
                   <span class="control-inline-pair">
                     <label class="control-label" for="videoDurationSecInput">截取时长(秒)：</label>
-                    <input id="videoDurationSecInput" type="number" class="number-input" min="0.5" max="3600" step="0.5" value="3" title="支持长视频截取，超出视频结尾自动截断" />
+                    <div id="videoDurationCombo" class="editable-combo editable-combo-dur">
+                      <input id="videoDurationSecInput" type="number" class="editable-combo-input" min="0.5" max="3600" step="0.5" value="3" inputmode="decimal" autocomplete="off" title="下拉快选或自由输入秒数，超出视频结尾自动截断" />
+                      <button id="videoDurationDropdownBtn" type="button" class="editable-combo-toggle" aria-haspopup="listbox" aria-expanded="false" aria-controls="videoDurationMenu" aria-label="展开截取时长预设">
+                        <svg viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                          <path d="M2.5 4.5L6 8l3.5-3.5" />
+                        </svg>
+                      </button>
+                      <div id="videoDurationMenu" class="editable-combo-menu is-hidden" role="listbox" aria-label="截取时长预设">
+                        <button type="button" class="editable-combo-option is-selected" role="option" data-combo-value="3">3 秒</button>
+                        <button type="button" class="editable-combo-option" role="option" data-combo-value="5">5 秒</button>
+                        <button type="button" class="editable-combo-option" role="option" data-combo-value="8">8 秒</button>
+                        <button type="button" class="editable-combo-option" role="option" data-combo-value="10">10 秒</button>
+                        <button type="button" class="editable-combo-option" role="option" data-combo-value="15">15 秒</button>
+                        <button type="button" class="editable-combo-option" role="option" data-combo-value="30">30 秒</button>
+                        <button type="button" class="editable-combo-option editable-combo-option-full" role="option" data-combo-value="full">完整视频</button>
+                      </div>
+                    </div>
                   </span>
                   <span class="control-inline-pair">
                     <label class="control-label" for="videoSpeedSelect">倍速：</label>
@@ -517,12 +544,24 @@
                   <span id="videoTotalDurationNote" class="section-inline-note"></span>
                 </div>
                 <div id="videoDurationWarn" class="flash-mutex-note is-hidden"></div>
-                <div class="control-row anim-quantize-row">
-                  <label class="checkbox-label" title="将表层与动态各帧转为共享 256 色 PNG8 调色板，显著减小文件体积；关闭则保持真彩无损输出">
-                    <input id="animQuantize256Check" type="checkbox" />
-                    <span>极限压缩（256色）</span>
-                  </label>
-                  <span class="section-inline-note">关闭保持真彩无损，开启大幅减小体积</span>
+                <div class="control-row anim-compress-row">
+                  <label class="control-label" for="animCompressionSelect">体积压制：</label>
+                  <select id="animCompressionSelect" class="select-input">
+                    <option value="off">关闭（原画无损）</option>
+                    <option value="hd" selected>高清压制（推荐）</option>
+                    <option value="extreme">极限压制（小体积）</option>
+                  </select>
+                </div>
+                <div id="animExtremeSubRow" class="control-row anim-extreme-sub-row is-hidden">
+                  <span class="control-inline-pair">
+                    <label class="control-label" for="animColorCountSelect">色数：</label>
+                    <select id="animColorCountSelect" class="select-input select-input-compact">
+                      <option value="64">64色</option>
+                      <option value="128" selected>128色</option>
+                      <option value="256">256色</option>
+                    </select>
+                  </span>
+                  <span class="section-inline-note">适合超长/超大视频，画质略有下降</span>
                 </div>
               </div>
             </div>
@@ -697,14 +736,19 @@
                 </div>
                 <div class="image-footer">
                   <span class="image-caption"></span>
-                  <button id="downloadHiddenBtn" type="button" class="btn-download">
-                    <svg class="btn-icon" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                      <path d="M8 2.5v7.5" />
-                      <path d="M5 7.5L8 10.5l3-3" />
-                      <path d="M2.5 12.5h11" />
-                    </svg>
-                    <span>下载图片</span>
-                  </button>
+                  <div class="output-footer-actions">
+                    <button id="downloadHiddenApngBtn" type="button" class="btn-download-secondary is-hidden" title="下载原始无损动态 APNG 文件">
+                      <span>下载原 APNG</span>
+                    </button>
+                    <button id="downloadHiddenBtn" type="button" class="btn-download">
+                      <svg class="btn-icon" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M8 2.5v7.5" />
+                        <path d="M5 7.5L8 10.5l3-3" />
+                        <path d="M2.5 12.5h11" />
+                      </svg>
+                      <span id="downloadHiddenBtnText">下载图片</span>
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
@@ -766,38 +810,38 @@
         <div class="changelog-section-title">近期更新</div>
         <ul class="changelog-list">
           <li>
-            <span class="changelog-ver">v2.6.1</span>
-            <span class="changelog-desc">界面统一为表层/里层，新增视频倍速、多档分辨率与 256 色极限压缩，新增更新日志。</span>
+            <span class="changelog-ver">v2.6.4</span>
+            <span class="changelog-desc">视频压制默认启用高清推荐档，最大帧率与截取时长支持下拉快选与自由输入。</span>
           </li>
           <li>
-            <span class="changelog-ver">v2.6</span>
-            <span class="changelog-desc">支持将视频/GIF 伪装成图片，新增自定义时长限时闪照。</span>
+            <span class="changelog-ver">v2.6.3</span>
+            <span class="changelog-desc">重构动态里层高清压制档消除色块与残影，极限压制大幅提速，新增帧率快捷预设胶囊。</span>
           </li>
           <li>
-            <span class="changelog-ver">v2.5.7</span>
-            <span class="changelog-desc">修复手机端贴图画布发糊问题，补充双模式示意图。</span>
+            <span class="changelog-ver">v2.6.2</span>
+            <span class="changelog-desc">动态里层新增三档体积压制与自定义帧率，去伪装支持动态里层直接导出视频。</span>
           </li>
         </ul>
       </div>
       <div class="changelog-section changelog-todo-section">
         <div class="changelog-section-title">待更新功能</div>
         <div class="changelog-todo-list">
-          <span class="changelog-todo-pill">文件体积压制</span>
+          <span class="changelog-todo-pill">更多趣味动效玩法</span>
         </div>
       </div>
     </div>
   </div>
 
-  <!-- 全部使用本地传统 defer 脚本（禁止 type="module"，确保 file:// 双击零报错；附加 ?v=2.6.1 防缓存） -->
-  <script defer src="libs/pako.min.js?v=2.6.1" data-worker-bundle="pako"></script>
-  <script defer src="libs/jszip.min.js?v=2.6.1"></script>
-  <script defer src="js/png-codec.js?v=2.6.1" data-worker-bundle="png-codec"></script>
-  <script defer src="js/gif-decoder.js?v=2.6.1"></script>
-  <script defer src="js/hidden-protector.js?v=2.6.1" data-worker-bundle="hidden-protector"></script>
-  <script defer src="js/apng-engine.js?v=2.6.1" data-worker-bundle="apng-engine"></script>
-  <script defer src="js/stickers-manifest.js?v=2.6.1"></script>
-  <script defer src="js/sticker-editor.js?v=2.6.1"></script>
-  <script defer src="js/tour.js?v=2.6.1"></script>
-  <script defer src="js/app.js?v=2.6.1"></script>
+  <!-- 全部使用本地传统 defer 脚本（禁止 type="module"，确保 file:// 双击零报错；附加 ?v=2.6.4 防缓存） -->
+  <script defer src="libs/pako.min.js?v=2.6.4" data-worker-bundle="pako"></script>
+  <script defer src="libs/jszip.min.js?v=2.6.4"></script>
+  <script defer src="js/png-codec.js?v=2.6.4" data-worker-bundle="png-codec"></script>
+  <script defer src="js/gif-decoder.js?v=2.6.4"></script>
+  <script defer src="js/hidden-protector.js?v=2.6.4" data-worker-bundle="hidden-protector"></script>
+  <script defer src="js/apng-engine.js?v=2.6.4" data-worker-bundle="apng-engine"></script>
+  <script defer src="js/stickers-manifest.js?v=2.6.4"></script>
+  <script defer src="js/sticker-editor.js?v=2.6.4"></script>
+  <script defer src="js/tour.js?v=2.6.4"></script>
+  <script defer src="js/app.js?v=2.6.4"></script>
 </body>
 </html>

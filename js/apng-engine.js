@@ -1,12 +1,14 @@
 /* ============================================================================
- * APNG Cloak Tool v2.6.1 - Pure JS APNG Synthesis & Uncloak Engine
- * 100% binary-aligned with apng_cloak_v2.6.1.py:
+ * APNG Cloak Tool v2.6.4 - Pure JS APNG Synthesis & Uncloak Engine
+ * 100% binary-aligned with apng_cloak_v2.6.3.py:
  *   - 常规静态伪装：IHDR -> sRGB -> gAMA -> pHYs -> tEXt(128KiB) -> acTL(off=131179, num_frames=2, num_plays=0) ->
  *     IDAT(Cover) -> fcTL+fdAT(Hidden) -> fcTL(1×1)+fdAT(1×1 Transparent) -> IEND
  *   - 限时闪照（2 帧极简）：acTL(num_frames=2, num_plays=1) -> IDAT(Cover) ->
  *     fcTL(ms/1000, dispose=1, blend=0)+fdAT(Hidden) -> fcTL(3600/1, dispose=0, blend=0)+fdAT(复用 Cover zlib) -> IEND
- *   - 多帧动态里层：acTL(num_frames=N, num_plays=0) -> IDAT(Cover) ->
- *     [fcTL(delayMs/1000, dispose=1, blend=0)+fdAT(Frame_i)]×N -> IEND（支持可选 256 色 PNG8 极限压缩）
+ *   - 多帧动态里层（三档定型压制引擎 + 默认常开无损帧间差分裁剪）：
+ *     1. off     ：32-bit RGBA 无损 + 帧间无损裁剪（Δ=0）+ level 6
+ *     2. hd      ：里层优先256色 PNG8（85%~90%权重给里层, 索引0透明 tRNS=0x00, filter=None, 0.7轻度Bayer）+ 严格无损差分(Δ=0) + level 6
+ *     3. extreme ：里层优先64/128/256色 PNG8 + 0.7轻度Bayer + 累积画布有损差分(Δ<=10) + level 6
  * ============================================================================ */
 (function (root) {
   "use strict";
@@ -428,49 +430,68 @@
     };
   }
 
-  // ---- 纯前端 256 色共享调色板量化器（5-bit RGB 直方图 + Median Cut + 2×2 有序微抖动） ----
-  const BAYER_2X2_DELTA = new Int8Array([-6, 2, 6, -2]);
+  // ---- v2.6.3 动态里层定型三档体积压制引擎（里层优先共享调色板 PNG8 + 0.7 轻度固定 Bayer 抖动 + 累积画布帧间差分裁剪） ----
 
-  function buildSharedPalette256(coverRgba, hiddenFrames, width, height) {
+  const BAYER_2X2_MILD = new Int8Array([-4, 1, 4, -1]);
+
+  function normalizeCompressionMode(rawMode, legacyQuantize256) {
+    if (rawMode === "hd" || rawMode === "balanced") {
+      return "hd";
+    }
+    if (rawMode === "extreme" || rawMode === "off") {
+      return rawMode;
+    }
+    return legacyQuantize256 ? "hd" : "off";
+  }
+
+  function normalizeColorCount(rawCount) {
+    const n = Math.round(Number(rawCount) || 128);
+    if (n <= 64) return 64;
+    if (n <= 128) return 128;
+    return 256;
+  }
+
+  /**
+   * 里层优先共享索引调色板构建（5-bit RGB 直方图 + Median Cut）：
+   * 固定预留索引 0 为全透明色（PLTE[0]=(0,0,0), tRNS=[0x00]），并将 85%~90% 采样权重分配给动态里层帧。
+   */
+  function buildSharedPaletteIndexed(coverRgba, hiddenFrames, width, height, maxColors) {
     const pixelCount = width * height;
     const hist = new Uint32Array(32768);
-    let hasTransparent = false;
+    const totalBudget = Math.max(2, Math.min(256, Math.round(maxColors) || 256));
+    const maxOpaqueColors = totalBudget - 1; // 索引 0 固定保留给全透明色
 
     function sampleRgba(rgba, targetSamples, weight) {
       const step = Math.max(1, Math.floor(pixelCount / Math.max(1, targetSamples)));
+      let hits = 0;
       for (let p = 0; p < pixelCount; p += step) {
         const off = p * 4;
-        if (rgba[off + 3] < 128) {
-          hasTransparent = true;
-        } else {
+        if (rgba[off + 3] >= 128) {
           const idx =
             ((rgba[off] >> 3) << 10) | ((rgba[off + 1] >> 3) << 5) | (rgba[off + 2] >> 3);
           hist[idx] += weight;
+          hits++;
         }
       }
+      return hits;
     }
 
-    // 采样表层（略高权重保证静态封面色彩清晰）与均匀抽样的动画帧
-    sampleRgba(coverRgba, 16000, 2);
+    // 10%~15% 给静态表层，85%~90% 给动态里层帧（防止表层抢占里层色彩槽位）
+    const coverHits = sampleRgba(coverRgba, 12000, 1);
     const frameCount = hiddenFrames.length;
     const maxSampledFrames = Math.min(frameCount, 24);
-    const perFrameBudget = Math.max(1500, Math.floor(48000 / Math.max(1, maxSampledFrames)));
+    const perFrameBudget = Math.max(1500, Math.floor(80000 / Math.max(1, maxSampledFrames)));
+    const expectedHiddenHits = maxSampledFrames * Math.min(pixelCount, perFrameBudget);
+    const hiddenWeight =
+      expectedHiddenHits > 0 && coverHits > 0
+        ? Math.max(1, Math.min(8, Math.round((coverHits * 7.2) / expectedHiddenHits) || 1))
+        : 1;
     for (let s = 0; s < maxSampledFrames; s++) {
       const fIdx =
         maxSampledFrames === 1
           ? 0
           : Math.min(frameCount - 1, Math.round((s * (frameCount - 1)) / (maxSampledFrames - 1)));
-      sampleRgba(hiddenFrames[fIdx].rgba, perFrameBudget, 1);
-    }
-
-    // 若未在采样中命中透明像素，快速复检表层是否存在透明像素
-    if (!hasTransparent) {
-      for (let p = 0; p < pixelCount; p += Math.max(1, Math.floor(pixelCount / 2048))) {
-        if (coverRgba[p * 4 + 3] < 128) {
-          hasTransparent = true;
-          break;
-        }
-      }
+      sampleRgba(hiddenFrames[fIdx].rgba, perFrameBudget, hiddenWeight);
     }
 
     const entries = [];
@@ -485,8 +506,6 @@
         });
       }
     }
-
-    const maxOpaqueColors = hasTransparent ? 255 : 256;
 
     function makeBox(list) {
       let rMin = 31;
@@ -559,19 +578,15 @@
           break;
         }
       }
-      const left = list.slice(0, split);
-      const right = list.slice(split);
-      boxes.splice(bestIdx, 1, makeBox(left), makeBox(right));
+      boxes.splice(bestIdx, 1, makeBox(list.slice(0, split)), makeBox(list.slice(split)));
     }
 
-    const opaqueStart = hasTransparent ? 1 : 0;
-    const totalColors = Math.max(1, opaqueStart + boxes.length);
+    const totalColors = Math.max(1, 1 + boxes.length);
     const paletteRgb = new Uint8Array(totalColors * 3);
-    if (hasTransparent) {
-      paletteRgb[0] = 0;
-      paletteRgb[1] = 0;
-      paletteRgb[2] = 0;
-    }
+    // 索引 0 固定全透明槽位
+    paletteRgb[0] = 0;
+    paletteRgb[1] = 0;
+    paletteRgb[2] = 0;
 
     for (let i = 0; i < boxes.length; i++) {
       const list = boxes[i].list;
@@ -589,7 +604,7 @@
         sumB += b8 * e.count;
         sumW += e.count;
       }
-      const pOff = (opaqueStart + i) * 3;
+      const pOff = (1 + i) * 3;
       paletteRgb[pOff] = sumW > 0 ? Math.round(sumR / sumW) : 0;
       paletteRgb[pOff + 1] = sumW > 0 ? Math.round(sumG / sumW) : 0;
       paletteRgb[pOff + 2] = sumW > 0 ? Math.round(sumB / sumW) : 0;
@@ -600,33 +615,59 @@
 
     return {
       paletteRgb: paletteRgb,
-      paletteAlpha: hasTransparent ? new Uint8Array([0]) : null,
-      hasTransparent: hasTransparent,
-      opaqueStart: opaqueStart,
+      paletteAlpha: new Uint8Array([0]), // 单字节 tRNS = 0x00（仅索引 0 透明，其余不透明）
       numColors: totalColors,
       lut: lut,
     };
   }
 
-  function mapRgbaToPalette256(rgba, width, height, pal) {
-    const out = new Uint8Array(width * height);
-    const paletteRgb = pal.paletteRgb;
-    const opaqueStart = pal.opaqueStart;
-    const numColors = pal.numColors;
-    const hasTransparent = pal.hasTransparent;
-    const lut = pal.lut;
+  function lookupOpaquePaletteIndex(r, g, b, pal) {
+    if (pal.numColors <= 1) return 0;
+    const key = ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3);
+    const cached = pal.lut[key];
+    if (cached >= 1) return cached;
 
+    const qr = ((r >> 3) << 3) | (r >> 5);
+    const qg = ((g >> 3) << 3) | (g >> 5);
+    const qb = ((b >> 3) << 3) | (b >> 5);
+    const paletteRgb = pal.paletteRgb;
+    const numColors = pal.numColors;
+
+    let bestIdx = 1;
+    let bestDist = 0x7fffffff;
+    for (let ci = 1; ci < numColors; ci++) {
+      const cOff = ci * 3;
+      const dr = qr - paletteRgb[cOff];
+      const dg = qg - paletteRgb[cOff + 1];
+      const db = qb - paletteRgb[cOff + 2];
+      const dist = dr * dr * 2 + dg * dg * 4 + db * db;
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestIdx = ci;
+        if (dist === 0) break;
+      }
+    }
+    pal.lut[key] = bestIdx;
+    return bestIdx;
+  }
+
+  /**
+   * 轻度固定位置 2×2 Bayer 有序抖动映射（strength = 0.7，即 [-4, 1, 4, -1]）：
+   * 消除色阶断层，且同一画布坐标跨帧抖动值恒定，不破坏静止背景的帧间无损差分一致性。
+   */
+  function mapRgbaToIndexedMildBayer(rgba, width, height, pal) {
+    const out = new Uint8Array(width * height);
     for (let y = 0; y < height; y++) {
       const bayerRow = (y & 1) << 1;
       const rowPix = y * width;
       for (let x = 0; x < width; x++) {
         const p = rowPix + x;
         const off = p * 4;
-        if (hasTransparent && rgba[off + 3] < 128) {
+        if (rgba[off + 3] < 128) {
           out[p] = 0;
           continue;
         }
-        const d = BAYER_2X2_DELTA[bayerRow | (x & 1)];
+        const d = BAYER_2X2_MILD[bayerRow | (x & 1)];
         let r = rgba[off] + d;
         let g = rgba[off + 1] + d;
         let b = rgba[off + 2] + d;
@@ -636,40 +677,21 @@
         else if (g > 255) g = 255;
         if (b < 0) b = 0;
         else if (b > 255) b = 255;
-
-        const key = ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3);
-        let bestIdx = lut[key];
-        if (bestIdx < 0) {
-          const qr = ((r >> 3) << 3) | (r >> 5);
-          const qg = ((g >> 3) << 3) | (g >> 5);
-          const qb = ((b >> 3) << 3) | (b >> 5);
-          bestIdx = opaqueStart;
-          let bestDist = 0x7fffffff;
-          for (let ci = opaqueStart; ci < numColors; ci++) {
-            const cOff = ci * 3;
-            const dr = qr - paletteRgb[cOff];
-            const dg = qg - paletteRgb[cOff + 1];
-            const db = qb - paletteRgb[cOff + 2];
-            const dist = dr * dr * 2 + dg * dg * 4 + db * db;
-            if (dist < bestDist) {
-              bestDist = dist;
-              bestIdx = ci;
-              if (dist === 0) break;
-            }
-          }
-          lut[key] = bestIdx;
-        }
-        out[p] = bestIdx;
+        out[p] = lookupOpaquePaletteIndex(r, g, b, pal);
       }
     }
     return out;
   }
 
   /**
-   * 多帧动态里层（GIF / APNG / 视频抽帧）伪装编码：
-   *   - IDAT：静态表层（不参与动画循环）
-   *   - acTL：num_frames = hiddenFrames.length, num_plays = 0（无限循环），偏移量精确维持 131,179
-   *   - 默认跳过噪点与 pHash（动态里层防体积暴涨）；支持可选 quantize256（PNG8 256 色共享调色板极限压缩）
+   * 多帧动态里层（GIF / APNG / 视频抽帧）伪装编码（v2.6.3 定型三档体积压制引擎）：
+   *   - IDAT：静态表层（不参与动画循环），acTL 偏移量精确维持 131,179
+   *   - 第 1 帧全画幅 dispose_op=0, blend_op=0（防与表层 IDAT 串色）
+   *   - 第 2 帧起与已输出画布累积状态对比：不变像素置透明并裁剪最小包围矩形（dispose_op=0, blend_op=1）
+   *   - 三档压制（统一 zlib level 6，兼顾画质与编码速度）：
+   *       "off"     : 32-bit 真彩 + 无损帧间裁剪(Δ=0) + level 6
+   *       "hd"      : 里层优先256色 PNG8(filter=0, 0.7轻度Bayer, tRNS=0x00) + 严格无损差分(Δ=0) + level 6
+   *       "extreme" : 里层优先64/128/256色 PNG8 + 0.7轻度Bayer + 累积画布有损差分(Δ<=10) + level 6
    */
   function composeAnimatedFromRgba(params) {
     const codec = getCodec();
@@ -679,9 +701,19 @@
     const height = params.height;
     const coverRgba = params.coverRgba;
     const hiddenFrames = Array.isArray(params.hiddenFrames) ? params.hiddenFrames : [];
-    const quantize256 = Boolean(params.quantize256);
+    const compressionMode = normalizeCompressionMode(
+      params.compressionMode,
+      Boolean(params.quantize256)
+    );
+    const targetColors =
+      compressionMode === "extreme"
+        ? normalizeColorCount(params.colorCount)
+        : 256;
+    const useIndexed = compressionMode === "hd" || compressionMode === "extreme";
+    const diffThreshold = compressionMode === "extreme" ? 10 : 0;
+    const zlibLevel = 6;
     const enableHashPerturb = Boolean(
-      !quantize256 && params.protection && params.protection.enableHashPerturb === true
+      !useIndexed && params.protection && params.protection.enableHashPerturb === true
     );
     const suggestedName = params.suggestedName || "cloaked_anim.png";
     const onProgress = typeof params.onProgress === "function" ? params.onProgress : null;
@@ -694,16 +726,25 @@
     codec.writeU32BE(actlData, 0, hiddenFrames.length);
     codec.writeU32BE(actlData, 4, 0); // num_plays = 0 (无限循环)
 
-    if (quantize256) {
-      const pal = buildSharedPalette256(coverRgba, hiddenFrames, width, height);
-      const coverIndices = mapRgbaToPalette256(coverRgba, width, height, pal);
+    // ---- 分支 A：高清压制 / 极限压制（里层优先 PNG8 + 固定索引0透明 + Filter None + 0.7 轻度 Bayer + 累积画布差分） ----
+    if (useIndexed) {
+      const workFrames = [];
+      for (let i = 0; i < hiddenFrames.length; i++) {
+        workFrames.push({
+          rgba: hiddenFrames[i].rgba,
+          delayMs: clampFrameDelayMs(hiddenFrames[i].delayMs),
+        });
+      }
+
+      const pal = buildSharedPaletteIndexed(coverRgba, workFrames, width, height, targetColors);
+      const coverIndices = mapRgbaToIndexedMildBayer(coverRgba, width, height, pal);
       const coverPngBytes = codec.encodeIndexedToPng(
         coverIndices,
         width,
         height,
         pal.paletteRgb,
         pal.paletteAlpha,
-        { maxChunkSize: MAX_DATA_CHUNK_SIZE, zlibLevel: 6 }
+        { maxChunkSize: MAX_DATA_CHUNK_SIZE, zlibLevel: zlibLevel }
       );
       const coverIdats = extractIdatPayloads(coverPngBytes);
 
@@ -721,42 +762,186 @@
       for (let i = 0; i < ancChunks.length; i++) parts.push(ancChunks[i]);
       parts.push(codec.makeChunk("acTL", actlData));
       parts.push(codec.makeChunk("PLTE", pal.paletteRgb));
-      if (pal.paletteAlpha && pal.paletteAlpha.length > 0) {
-        parts.push(codec.makeChunk("tRNS", pal.paletteAlpha));
-      }
+      parts.push(codec.makeChunk("tRNS", pal.paletteAlpha)); // 固定写入单字节 0x00
       for (let i = 0; i < coverIdats.length; i++) {
         parts.push(codec.makeChunk("IDAT", coverIdats[i]));
       }
 
+      const pixelCount = width * height;
+      const canvasIdx = new Uint8Array(pixelCount);
+      const diffIdxBuf = new Uint8Array(pixelCount);
+      const paletteRgb = pal.paletteRgb;
+      const singleTransIdx = new Uint8Array([0]);
+
       let seq = 0;
       let totalDurationMs = 0;
-      for (let f = 0; f < hiddenFrames.length; f++) {
-        const frame = hiddenFrames[f];
-        const delayMs = clampFrameDelayMs(frame.delayMs);
+
+      for (let f = 0; f < workFrames.length; f++) {
+        const delayMs = workFrames[f].delayMs;
         totalDurationMs += delayMs;
+        const srcRgba = workFrames[f].rgba;
 
-        const frameIndices = mapRgbaToPalette256(frame.rgba, width, height, pal);
-        const frameIdats = codec.compressIndexedScanlines(frameIndices, width, height, {
-          maxChunkSize: MAX_DATA_CHUNK_SIZE,
-          zlibLevel: 6,
-        });
+        if (f === 0) {
+          // 第 1 帧全画幅不透明/完整覆写（dispose_op=0, blend_op=0），严防与 IDAT 表层串色
+          const f0Idx = mapRgbaToIndexedMildBayer(srcRgba, width, height, pal);
+          canvasIdx.set(f0Idx);
+          const f0Idats = codec.compressIndexedScanlines(f0Idx, width, height, {
+            maxChunkSize: MAX_DATA_CHUNK_SIZE,
+            zlibLevel: zlibLevel,
+          });
+          parts.push(
+            codec.makeChunk("fcTL", makeFctlData(seq++, width, height, 0, 0, delayMs, 1000, 0, 0))
+          );
+          for (let c = 0; c < f0Idats.length; c++) {
+            const payload = f0Idats[c];
+            const fdat = new Uint8Array(4 + payload.length);
+            codec.writeU32BE(fdat, 0, seq++);
+            fdat.set(payload, 4);
+            parts.push(codec.makeChunk("fdAT", fdat));
+          }
+        } else {
+          // 第 2 帧起：与【已输出的画布累积状态 canvasIdx】对比，防止慢速渐变累积脏块
+          let minX = width;
+          let minY = height;
+          let maxX = -1;
+          let maxY = -1;
+          let needsSource = false;
 
-        parts.push(
-          codec.makeChunk(
-            "fcTL",
-            makeFctlData(seq++, width, height, 0, 0, delayMs, 1000, 1, 0)
-          )
-        );
-        for (let c = 0; c < frameIdats.length; c++) {
-          const payload = frameIdats[c];
-          const fdat = new Uint8Array(4 + payload.length);
-          codec.writeU32BE(fdat, 0, seq++);
-          fdat.set(payload, 4);
-          parts.push(codec.makeChunk("fdAT", fdat));
+          for (let y = 0; y < height && !needsSource; y++) {
+            const rowPix = y * width;
+            const bayerRow = (y & 1) << 1;
+            for (let x = 0; x < width; x++) {
+              const p = rowPix + x;
+              const off = p * 4;
+              const cIdx = canvasIdx[p];
+              const isSrcTrans = srcRgba[off + 3] < 128;
+
+              if (isSrcTrans) {
+                if (cIdx !== 0) {
+                  // 画布不透明像素需恢复为透明：无法通过 OVER(blend=1) 擦除，回退 SOURCE(blend=0)
+                  needsSource = true;
+                  break;
+                }
+                diffIdxBuf[p] = 0;
+                continue;
+              }
+
+              const sr = srcRgba[off];
+              const sg = srcRgba[off + 1];
+              const sb = srcRgba[off + 2];
+
+              if (diffThreshold > 0 && cIdx !== 0) {
+                const cOff = cIdx * 3;
+                const dr = sr - paletteRgb[cOff];
+                const dg = sg - paletteRgb[cOff + 1];
+                const db = sb - paletteRgb[cOff + 2];
+                if (
+                  dr >= -diffThreshold && dr <= diffThreshold &&
+                  dg >= -diffThreshold && dg <= diffThreshold &&
+                  db >= -diffThreshold && db <= diffThreshold
+                ) {
+                  diffIdxBuf[p] = 0; // 未变化：置透明索引 0，保持画布原值
+                  continue;
+                }
+              }
+
+              const bd = BAYER_2X2_MILD[bayerRow | (x & 1)];
+              let dr = sr + bd;
+              let dg = sg + bd;
+              let db = sb + bd;
+              if (dr < 0) dr = 0;
+              else if (dr > 255) dr = 255;
+              if (dg < 0) dg = 0;
+              else if (dg > 255) dg = 255;
+              if (db < 0) db = 0;
+              else if (db > 255) db = 255;
+
+              const newIdx = lookupOpaquePaletteIndex(dr, dg, db, pal);
+              if (newIdx === cIdx) {
+                diffIdxBuf[p] = 0;
+                continue;
+              }
+              diffIdxBuf[p] = newIdx;
+              if (x < minX) minX = x;
+              if (x > maxX) maxX = x;
+              if (y < minY) minY = y;
+              if (y > maxY) maxY = y;
+            }
+          }
+
+          if (needsSource) {
+            const fullIdx = mapRgbaToIndexedMildBayer(srcRgba, width, height, pal);
+            canvasIdx.set(fullIdx);
+            const fullIdats = codec.compressIndexedScanlines(fullIdx, width, height, {
+              maxChunkSize: MAX_DATA_CHUNK_SIZE,
+              zlibLevel: zlibLevel,
+            });
+            parts.push(
+              codec.makeChunk(
+                "fcTL",
+                makeFctlData(seq++, width, height, 0, 0, delayMs, 1000, 0, 0)
+              )
+            );
+            for (let c = 0; c < fullIdats.length; c++) {
+              const payload = fullIdats[c];
+              const fdat = new Uint8Array(4 + payload.length);
+              codec.writeU32BE(fdat, 0, seq++);
+              fdat.set(payload, 4);
+              parts.push(codec.makeChunk("fdAT", fdat));
+            }
+          } else if (maxX < minX || maxY < minY) {
+            // 完全无变化帧：输出 1×1 透明索引帧（blend_op=1, dispose_op=0）
+            const holdIdats = codec.compressIndexedScanlines(singleTransIdx, 1, 1, {
+              maxChunkSize: MAX_DATA_CHUNK_SIZE,
+              zlibLevel: zlibLevel,
+            });
+            parts.push(
+              codec.makeChunk("fcTL", makeFctlData(seq++, 1, 1, 0, 0, delayMs, 1000, 0, 1))
+            );
+            for (let c = 0; c < holdIdats.length; c++) {
+              const payload = holdIdats[c];
+              const fdat = new Uint8Array(4 + payload.length);
+              codec.writeU32BE(fdat, 0, seq++);
+              fdat.set(payload, 4);
+              parts.push(codec.makeChunk("fdAT", fdat));
+            }
+          } else {
+            const cropW = maxX - minX + 1;
+            const cropH = maxY - minY + 1;
+            const cropIdx = new Uint8Array(cropW * cropH);
+            for (let cy = 0; cy < cropH; cy++) {
+              const srcRow = (minY + cy) * width + minX;
+              const dstRow = cy * cropW;
+              for (let cx = 0; cx < cropW; cx++) {
+                const v = diffIdxBuf[srcRow + cx];
+                cropIdx[dstRow + cx] = v;
+                if (v !== 0) {
+                  canvasIdx[srcRow + cx] = v;
+                }
+              }
+            }
+            const cropIdats = codec.compressIndexedScanlines(cropIdx, cropW, cropH, {
+              maxChunkSize: MAX_DATA_CHUNK_SIZE,
+              zlibLevel: zlibLevel,
+            });
+            parts.push(
+              codec.makeChunk(
+                "fcTL",
+                makeFctlData(seq++, cropW, cropH, minX, minY, delayMs, 1000, 0, 1)
+              )
+            );
+            for (let c = 0; c < cropIdats.length; c++) {
+              const payload = cropIdats[c];
+              const fdat = new Uint8Array(4 + payload.length);
+              codec.writeU32BE(fdat, 0, seq++);
+              fdat.set(payload, 4);
+              parts.push(codec.makeChunk("fdAT", fdat));
+            }
+          }
         }
 
         if (onProgress) {
-          onProgress(f + 1, hiddenFrames.length);
+          onProgress(f + 1, workFrames.length);
         }
       }
 
@@ -767,16 +952,19 @@
         hiddenPngBytes: null,
         width: width,
         height: height,
-        numFrames: hiddenFrames.length,
+        numFrames: workFrames.length,
         numPlays: 0,
         totalDurationMs: totalDurationMs,
         isFlash: false,
         isAnimated: true,
+        compressionMode: compressionMode,
+        colorCount: pal.numColors,
         quantized256: true,
         suggestedName: suggestedName,
       };
     }
 
+    // ---- 分支 B：关闭压制（原画最快：32-bit RGBA 无损 + 默认常开无损帧间裁剪 Δ=0 + level 6） ----
     const coverPngBytes = codec.encodeRgbaToPng(coverRgba, width, height, {
       maxChunkSize: MAX_DATA_CHUNK_SIZE,
       zlibLevel: 6,
@@ -808,6 +996,8 @@
       enableHashPerturb: enableHashPerturb,
     };
 
+    const canvasRgba = new Uint8Array(width * height * 4);
+    const singleTransRgba = new Uint8Array(4);
     let seq = 0;
     let totalDurationMs = 0;
 
@@ -820,24 +1010,145 @@
         ? protector.protectRgba(frame.rgba, width, height, lightProtection, rng)
         : frame.rgba;
 
-      const framePng = codec.encodeRgbaToPng(frameRgba, width, height, {
-        maxChunkSize: MAX_DATA_CHUNK_SIZE,
-        zlibLevel: 6,
-      });
-      const frameIdats = extractIdatPayloads(framePng);
+      if (f === 0) {
+        // 第 1 帧全画幅（dispose_op=0, blend_op=0）
+        canvasRgba.set(frameRgba);
+        const f0Png = codec.encodeRgbaToPng(frameRgba, width, height, {
+          maxChunkSize: MAX_DATA_CHUNK_SIZE,
+          zlibLevel: 6,
+        });
+        const f0Idats = extractIdatPayloads(f0Png);
+        parts.push(
+          codec.makeChunk("fcTL", makeFctlData(seq++, width, height, 0, 0, delayMs, 1000, 0, 0))
+        );
+        for (let c = 0; c < f0Idats.length; c++) {
+          const payload = f0Idats[c];
+          const fdat = new Uint8Array(4 + payload.length);
+          codec.writeU32BE(fdat, 0, seq++);
+          fdat.set(payload, 4);
+          parts.push(codec.makeChunk("fdAT", fdat));
+        }
+      } else {
+        // 第 2 帧起无损差分裁剪（Δ=0）
+        let minX = width;
+        let minY = height;
+        let maxX = -1;
+        let maxY = -1;
+        let needsSource = false;
 
-      parts.push(
-        codec.makeChunk(
-          "fcTL",
-          makeFctlData(seq++, width, height, 0, 0, delayMs, 1000, 1, 0)
-        )
-      );
-      for (let c = 0; c < frameIdats.length; c++) {
-        const payload = frameIdats[c];
-        const fdat = new Uint8Array(4 + payload.length);
-        codec.writeU32BE(fdat, 0, seq++);
-        fdat.set(payload, 4);
-        parts.push(codec.makeChunk("fdAT", fdat));
+        for (let y = 0; y < height && !needsSource; y++) {
+          const rowPix = y * width;
+          for (let x = 0; x < width; x++) {
+            const off = (rowPix + x) * 4;
+            const sr = frameRgba[off];
+            const sg = frameRgba[off + 1];
+            const sb = frameRgba[off + 2];
+            const sa = frameRgba[off + 3];
+            const cr = canvasRgba[off];
+            const cg = canvasRgba[off + 1];
+            const cb = canvasRgba[off + 2];
+            const ca = canvasRgba[off + 3];
+
+            if (sr === cr && sg === cg && sb === cb && sa === ca) {
+              continue;
+            }
+            if (ca > 0 && sa < 255) {
+              // 画布已有像素且新像素半透明或全透明：OVER 混合无法精确还原，该帧回退 SOURCE 全幅
+              needsSource = true;
+              break;
+            }
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+            if (y < minY) minY = y;
+            if (y > maxY) maxY = y;
+          }
+        }
+
+        if (needsSource) {
+          canvasRgba.set(frameRgba);
+          const fullPng = codec.encodeRgbaToPng(frameRgba, width, height, {
+            maxChunkSize: MAX_DATA_CHUNK_SIZE,
+            zlibLevel: 6,
+          });
+          const fullIdats = extractIdatPayloads(fullPng);
+          parts.push(
+            codec.makeChunk("fcTL", makeFctlData(seq++, width, height, 0, 0, delayMs, 1000, 0, 0))
+          );
+          for (let c = 0; c < fullIdats.length; c++) {
+            const payload = fullIdats[c];
+            const fdat = new Uint8Array(4 + payload.length);
+            codec.writeU32BE(fdat, 0, seq++);
+            fdat.set(payload, 4);
+            parts.push(codec.makeChunk("fdAT", fdat));
+          }
+        } else if (maxX < minX || maxY < minY) {
+          const holdPng = codec.encodeRgbaToPng(singleTransRgba, 1, 1, {
+            maxChunkSize: MAX_DATA_CHUNK_SIZE,
+            forceFilterZero: true,
+            zlibLevel: 6,
+          });
+          const holdIdats = extractIdatPayloads(holdPng);
+          parts.push(
+            codec.makeChunk("fcTL", makeFctlData(seq++, 1, 1, 0, 0, delayMs, 1000, 0, 1))
+          );
+          for (let c = 0; c < holdIdats.length; c++) {
+            const payload = holdIdats[c];
+            const fdat = new Uint8Array(4 + payload.length);
+            codec.writeU32BE(fdat, 0, seq++);
+            fdat.set(payload, 4);
+            parts.push(codec.makeChunk("fdAT", fdat));
+          }
+        } else {
+          const cropW = maxX - minX + 1;
+          const cropH = maxY - minY + 1;
+          const cropRgba = new Uint8Array(cropW * cropH * 4);
+          for (let cy = 0; cy < cropH; cy++) {
+            const srcRowPix = (minY + cy) * width + minX;
+            const dstRowPix = cy * cropW;
+            for (let cx = 0; cx < cropW; cx++) {
+              const sOff = (srcRowPix + cx) * 4;
+              const sr = frameRgba[sOff];
+              const sg = frameRgba[sOff + 1];
+              const sb = frameRgba[sOff + 2];
+              const sa = frameRgba[sOff + 3];
+              if (
+                sr === canvasRgba[sOff] &&
+                sg === canvasRgba[sOff + 1] &&
+                sb === canvasRgba[sOff + 2] &&
+                sa === canvasRgba[sOff + 3]
+              ) {
+                continue; // 保持透明 (0,0,0,0)
+              }
+              const dOff = (dstRowPix + cx) * 4;
+              cropRgba[dOff] = sr;
+              cropRgba[dOff + 1] = sg;
+              cropRgba[dOff + 2] = sb;
+              cropRgba[dOff + 3] = sa;
+              canvasRgba[sOff] = sr;
+              canvasRgba[sOff + 1] = sg;
+              canvasRgba[sOff + 2] = sb;
+              canvasRgba[sOff + 3] = sa;
+            }
+          }
+          const cropPng = codec.encodeRgbaToPng(cropRgba, cropW, cropH, {
+            maxChunkSize: MAX_DATA_CHUNK_SIZE,
+            zlibLevel: 6,
+          });
+          const cropIdats = extractIdatPayloads(cropPng);
+          parts.push(
+            codec.makeChunk(
+              "fcTL",
+              makeFctlData(seq++, cropW, cropH, minX, minY, delayMs, 1000, 0, 1)
+            )
+          );
+          for (let c = 0; c < cropIdats.length; c++) {
+            const payload = cropIdats[c];
+            const fdat = new Uint8Array(4 + payload.length);
+            codec.writeU32BE(fdat, 0, seq++);
+            fdat.set(payload, 4);
+            parts.push(codec.makeChunk("fdAT", fdat));
+          }
+        }
       }
 
       if (onProgress) {
@@ -858,6 +1169,8 @@
       totalDurationMs: totalDurationMs,
       isFlash: false,
       isAnimated: true,
+      compressionMode: "off",
+      colorCount: 0,
       quantized256: false,
       suggestedName: suggestedName,
     };
@@ -1319,7 +1632,7 @@
   }
 
   NS.ApngEngine = {
-    VERSION: "2.6",
+    VERSION: "2.6.4",
     NOT_CLOAKED_MESSAGE: NOT_CLOAKED_MESSAGE,
     FLASH_DURATION_MIN_MS: FLASH_DURATION_MIN_MS,
     FLASH_DURATION_MAX_MS: FLASH_DURATION_MAX_MS,
