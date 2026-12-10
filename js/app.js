@@ -312,7 +312,7 @@
     '"Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Hiragino Sans GB", "SimHei", sans-serif';
   const COVER_HINT_FONT_SIZE_MIN = 16;
   const COVER_HINT_FONT_SIZE_MAX = 120;
-  const DEFAULT_COVER_HINT_FONT_SIZE = 90;
+  const DEFAULT_COVER_HINT_FONT_SIZE = 70;
   const COVER_HINT_REF_DIM = 1080.0;
 
   function clampCoverHintFontSize(val) {
